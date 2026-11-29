@@ -233,26 +233,12 @@ fun WallThumb(img: WallImage, crop: Crop?, modifier: Modifier = Modifier, sizePx
         if (crop != null) b.transformations(CropTransformation(crop))
         b.build()
     }
-    Box(modifier) {
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize(),
-        )
-        if (img.isMotion && sizePx >= 300) {
-            Text(
-                if (img.isGif) "GIF" else "▶",
-                style = MaterialTheme.typography.labelSmall,
-                color = androidx.compose.ui.graphics.Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .background(androidx.compose.ui.graphics.Color(0x99000000), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
-    }
+    AsyncImage(
+        model = request,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+    )
 }
 
 @Composable
