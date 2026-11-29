@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- The Aisatsu widget: told when the home picture changes, so its colors can follow (AisatsuPing). -->
+    <queries>
+        <package android:name="com.aisatsu.widget" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

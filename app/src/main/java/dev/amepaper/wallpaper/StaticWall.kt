@@ -131,6 +131,8 @@ object StaticWall {
             wm.setBitmap(lockBmp, null, true, WallpaperManager.FLAG_LOCK)
         }
         sp.edit().putString(K.STATIC_SIG.name, sig).apply()
+        // the home picture changed: the Aisatsu widget's colors follow at once
+        AisatsuPing.send(app)
         return true
     }
 
