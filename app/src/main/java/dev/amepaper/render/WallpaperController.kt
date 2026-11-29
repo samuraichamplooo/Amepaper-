@@ -94,7 +94,7 @@ class WallpaperController(
                 looping = false
                 return
             }
-            val anim = renderer.params.animated || renderer.fading || renderer.hasMotion ||
+            val anim = renderer.params.animated || renderer.fading || renderer.hasMotion || motionOnScreen ||
                 System.currentTimeMillis() < fadeUntil
             if (frameTimeNanos - fpsCheckedAt > 2_000_000_000L) {
                 fpsCached = targetFps()
@@ -168,6 +168,7 @@ class WallpaperController(
     fun setVisible(v: Boolean) {
         if (released) return
         visible = v
+        if (!v) renderer.pauseNow()
         queue(Runnable { renderer.setPlaying(v) })
         main.removeCallbacks(tickRunnable)
         if (v) {
@@ -296,8 +297,13 @@ class WallpaperController(
         }
     }
 
+    /** The picture being shown is a video or GIF, so frames must keep coming. */
+    @Volatile
+    private var motionOnScreen = false
+
     private fun send(p: Prepared, fade: Boolean, durationMs: Float) {
         shownKey = p.key
+        motionOnScreen = p.motion != null
         writeStatus(describe(p.screen, null))
         val fx = fxFor(p.screen)
         val scroll = scrollFor(p.screen)

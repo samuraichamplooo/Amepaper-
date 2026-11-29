@@ -120,6 +120,11 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Stops video decoding right away when the wallpaper is hidden (main thread; the GL thread may be pausing). */
+    fun pauseNow() {
+        for (l in layers) runCatching { l.motion?.pause() }
+    }
+
     /** Pause or resume videos and GIFs (when the wallpaper is hidden or shown). GL thread. */
     fun setPlaying(v: Boolean) {
         playing = v
