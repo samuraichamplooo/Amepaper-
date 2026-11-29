@@ -81,7 +81,7 @@ class RainWallpaperService : WallpaperService() {
                     } catch (_: Throwable) {
                     }
                 }
-                if (!isPreview) AisatsuPing.send(service)
+                if (!isPreview) AisatsuPing.send(service, c.themePalette)
             }
             controller = c
             engines.add(this)

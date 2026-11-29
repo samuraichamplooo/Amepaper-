@@ -122,17 +122,20 @@ object StaticWall {
         }
 
         val homeBmp = render(sp, Screen.HOME, w, h)
-        if (home == lock) {
+        // the home picture's vivid colors, for the Aisatsu widget (worked out before the bitmap is let go)
+        val palette = AisatsuPing.paletteOf(homeBmp)
+        val homeId = if (home == lock) {
             wm.setBitmap(homeBmp, null, true, WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK)
         } else {
-            wm.setBitmap(homeBmp, null, true, WallpaperManager.FLAG_SYSTEM)
+            val id = wm.setBitmap(homeBmp, null, true, WallpaperManager.FLAG_SYSTEM)
             homeBmp.recycle()
             val lockBmp = render(sp, Screen.LOCK, w, h)
             wm.setBitmap(lockBmp, null, true, WallpaperManager.FLAG_LOCK)
+            id
         }
         sp.edit().putString(K.STATIC_SIG.name, sig).apply()
         // the home picture changed: the Aisatsu widget's colors follow at once
-        AisatsuPing.send(app)
+        AisatsuPing.send(app, palette, homeId)
         return true
     }
 

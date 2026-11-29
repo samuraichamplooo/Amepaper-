@@ -22,6 +22,7 @@ import dev.amepaper.data.Prefs
 import dev.amepaper.data.RainParams
 import dev.amepaper.data.ScaleMode
 import dev.amepaper.data.Screen
+import dev.amepaper.wallpaper.AisatsuPing
 import dev.amepaper.data.Screens
 import dev.amepaper.data.get
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,13 @@ class WallpaperController(
 
     /** Colors of each screen's current picture, for the system's wallpaper color palette. */
     private val colors = HashMap<Screen, WallpaperColors>()
+
+    /** Each picture's vivid colors (see AisatsuPing.paletteOf), for the Aisatsu widget. */
+    private val palettes = HashMap<Screen, IntArray>()
+
+    /** The vivid colors of the picture [themeColors] describes, sent to the Aisatsu widget. */
+    var themePalette: IntArray? = null
+        private set
 
     /** What this wallpaper reports to Android: the home picture's colors (lock's if lock-only). */
     @Volatile
@@ -338,8 +346,9 @@ class WallpaperController(
                 }
                 val err = error
                 val col = p?.let { colorsOf(it.sharp) }
+                val pal = p?.let { AisatsuPing.paletteOf(it.sharp) }
                 main.post {
-                    onLoaded(s, key, p, ww, hh, fade, col)
+                    onLoaded(s, key, p, ww, hh, fade, col, pal)
                     if (err != null) writeStatus(describe(s, err))
                 }
             }
@@ -350,12 +359,14 @@ class WallpaperController(
 
     private fun onLoaded(
         s: Screen, key: String, p: Prepared?, ww: Int, hh: Int, fade: Boolean, col: WallpaperColors? = null,
+        pal: IntArray? = null,
     ) {
         if (released) return
         if (loading[s] == key) loading.remove(s)
         if (p == null || ww != w || hh != h) return
         if (keyFor(s) != key) return // settings changed while decoding; a newer load is coming
         prepared[s] = p
+        if (pal != null) palettes[s] = pal
         if (col != null) {
             colors[s] = col
             updateThemeColors()
@@ -380,9 +391,11 @@ class WallpaperController(
     }
 
     private fun updateThemeColors() {
-        val c = (if (Screen.HOME in screens) colors[Screen.HOME] else colors[Screen.LOCK]) ?: return
+        val on = if (Screen.HOME in screens) Screen.HOME else Screen.LOCK
+        val c = colors[on] ?: return
         if (c == themeColors) return
         themeColors = c
+        themePalette = palettes[on]
         onColorsChanged?.invoke()
     }
 
