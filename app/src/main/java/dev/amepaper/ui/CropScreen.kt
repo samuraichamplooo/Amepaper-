@@ -260,7 +260,15 @@ private class CropModel(private val sp: SharedPreferences, private val img: Wall
     private val shown: Crop? get() = work[pk] ?: resolved().crop
 
     val label: String get() = labels[pk] ?: (work[pk]?.aspect ?: "screen")
-    val fill: String get() = fills[pk] ?: (shown?.fill ?: "mirror")
+    val fill: String
+        get() = (fills[pk] ?: (shown?.fill ?: if (img.isMotion) "blur" else "mirror")).let {
+            // videos and GIFs fill with a moving blur (or black)
+            if (img.isMotion && it != "black") "blur" else it
+        }
+
+    /** Fill styles on offer: videos and GIFs get the moving blur or black. */
+    val modes: List<String> get() = if (img.isMotion) listOf("blur", "black") else FillRenderer.MODES
+    val isMotion: Boolean get() = img.isMotion
     val fillBlur: Float get() = fillBlurs[pk] ?: (shown?.fillBlur ?: 0.65f)
     val fillDim: Float get() = fillDims[pk] ?: (shown?.fillDim ?: 0.2f)
     val fillSoft: Float get() = fillSofts[pk] ?: (shown?.fillSoft ?: 0.4f)
@@ -1279,7 +1287,7 @@ private fun FillPanel(
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FillRenderer.MODES.forEach { m ->
+            model.modes.forEach { m ->
                 FilterChip(
                     selected = model.fill == m,
                     onClick = { model.setFill(m) },

@@ -94,7 +94,8 @@ class WallpaperController(
                 looping = false
                 return
             }
-            val anim = renderer.params.animated || renderer.fading || System.currentTimeMillis() < fadeUntil
+            val anim = renderer.params.animated || renderer.fading || renderer.hasMotion ||
+                System.currentTimeMillis() < fadeUntil
             if (frameTimeNanos - fpsCheckedAt > 2_000_000_000L) {
                 fpsCached = targetFps()
                 fpsCheckedAt = frameTimeNanos
@@ -167,6 +168,7 @@ class WallpaperController(
     fun setVisible(v: Boolean) {
         if (released) return
         visible = v
+        queue(Runnable { renderer.setPlaying(v) })
         main.removeCallbacks(tickRunnable)
         if (v) {
             if (!preview) {
@@ -241,7 +243,9 @@ class WallpaperController(
         }
         val vig = if (sp.get(fx.vigOn)) sp.get(fx.vigAmt) else 0f
         val gray = if (sp.get(fx.grayOn)) sp.get(fx.grayAmt) else 0f
-        val rain = if (sp.get(if (s == Screen.HOME) K.RAIN_HOME else K.RAIN_LOCK)) 1f else 0f
+        var rain = if (sp.get(if (s == Screen.HOME) K.RAIN_HOME else K.RAIN_LOCK)) 1f else 0f
+        // rain over videos and GIFs is optional
+        if (!sp.get(K.RAIN_ON_MOTION) && Changer.current(sp, s)?.isMotion == true) rain = 0f
         return floatArrayOf(bright, vig, gray, rain)
     }
 
@@ -335,6 +339,7 @@ class WallpaperController(
                     }
                 }
                 val err = error
+                if (p != null && img != null && img.isMotion) p.motion = motionSpec(img, crop, p)
                 val col = p?.let { colorsOf(it.sharp) }
                 main.post {
                     onLoaded(s, key, p, ww, hh, fade, col)
@@ -359,6 +364,23 @@ class WallpaperController(
             updateThemeColors()
         }
         if (s == screen) send(p, fade, 800f)
+    }
+
+    /** What to play for a video/GIF wallpaper, framed like its poster. */
+    private fun motionSpec(img: WallImage, crop: dev.amepaper.data.Crop?, p: Prepared): MotionSpec? {
+        val f = Library.motionFile(img) ?: return null
+        if (!f.exists()) return null
+        return MotionSpec(
+            path = f.absolutePath,
+            gif = img.isGif,
+            loop = img.loop,
+            l = crop?.l ?: 0f, t = crop?.t ?: 0f, r = crop?.r ?: 1f, b = crop?.b ?: 1f,
+            outW = p.sharp.width, outH = p.sharp.height,
+            black = crop?.fill == "black",
+            soft = crop?.fillSoft ?: 0.3f,
+            blur = crop?.fillBlur ?: 0.65f,
+            dim = crop?.fillDim ?: 0.2f,
+        )
     }
 
     /** Palette of a prepared picture (as framed on screen), worked out on a small copy. */

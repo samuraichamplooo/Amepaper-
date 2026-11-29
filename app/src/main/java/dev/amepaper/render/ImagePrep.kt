@@ -29,13 +29,16 @@ class Prepared(
     val srcW: Float,
     val srcH: Float,
     val mode: ScaleMode,
-)
+) {
+    /** For videos and GIFs: what to play over the poster. */
+    var motion: MotionSpec? = null
+}
 
 object ImagePrep {
     private const val MAX_TEX = 4096f
 
     fun keyFor(img: WallImage, crop: Crop?, screen: Screen, w: Int, h: Int, mode: ScaleMode, blur: Float): String =
-        "${img.id}|${img.file}|$crop|${w}x$h|$mode|$blur|$screen"
+        "${img.id}|${img.file}|${img.motion}|${img.loop}|$crop|${w}x$h|$mode|$blur|$screen"
 
     fun placeholderKey(screen: Screen, w: Int, h: Int): String = "placeholder|${w}x$h|$screen"
 

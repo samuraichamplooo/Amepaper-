@@ -193,7 +193,7 @@ fun AlbumScreen(albumId: String, push: (Route) -> Unit, pop: () -> Unit) {
                 Column {
                     Button(
                         onClick = {
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                         enabled = remaining == 0,
                         modifier = Modifier.fillMaxWidth(),
@@ -283,6 +283,11 @@ fun AlbumScreen(albumId: String, push: (Route) -> Unit, pop: () -> Unit) {
                     }
                     MenuItem("Zoom & crop") {
                         menuFor = null; push(Route.CropRoute(albumId, img.id))
+                    }
+                    if (img.isVideo) {
+                        MenuItem("Loop (trim & smooth seam)") {
+                            menuFor = null; push(Route.LoopRoute(albumId, img.id))
+                        }
                     }
                     MenuItem("Remove from album") {
                         Library.removeImage(albumId, img.id); menuFor = null

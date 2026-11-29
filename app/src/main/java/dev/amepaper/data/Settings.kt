@@ -84,6 +84,8 @@ object K {
     /** Static mode: set pictures as regular wallpapers (no rain) so One UI's Color palette follows them. */
     val STATIC_MODE = BoolKey("static_mode", false)
     val STATIC_SIG = StrKey("static_sig", "")
+    /** Rain over videos and GIFs (off = they play on their own). */
+    val RAIN_ON_MOTION = BoolKey("rain_on_motion", true)
     /** Static picture on the lock screen only; the rain stays on the home screen. */
     val STATIC_LOCK_ONLY = BoolKey("static_lock_only", true)
     val STATIC_LOCK_ID = IntKey("static_lock_id", -1)
@@ -179,7 +181,7 @@ object K {
         FX_HOME.grayOn.name, FX_HOME.grayAmt.name,
         FX_LOCK.brightOn.name, FX_LOCK.brightAmt.name, FX_LOCK.vigOn.name, FX_LOCK.vigAmt.name,
         FX_LOCK.grayOn.name, FX_LOCK.grayAmt.name,
-        ADAPTIVE.name, RAIN_HOME.name, RAIN_LOCK.name, HSCROLL.name,
+        ADAPTIVE.name, RAIN_HOME.name, RAIN_LOCK.name, HSCROLL.name, RAIN_ON_MOTION.name,
     )
 
     /** Settings that need the wallpaper image to be prepared again. */

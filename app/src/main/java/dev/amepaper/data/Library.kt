@@ -72,13 +72,30 @@ data class Crop(
 
 data class WallImage(
     val id: String,
+    /** The still picture. For videos and GIFs this is a poster frame, used for thumbnails, framing and palettes. */
     val file: String,
     val w: Int,
     val h: Int,
     /** Framings the user set, keyed by [Placement.key]. Others follow these (see CropMath). */
     val crops: Map<String, Crop> = emptyMap(),
+    /** Moving wallpaper: the video or GIF file (null for a photo). */
+    val motion: String? = null,
+    val loop: Loop = Loop(),
 ) {
     val hasCrop: Boolean get() = crops.isNotEmpty()
+    val isMotion: Boolean get() = motion != null
+    val isGif: Boolean get() = motion?.endsWith(".gif", ignoreCase = true) == true
+    val isVideo: Boolean get() = isMotion && !isGif
+}
+
+/**
+ * How a video loops: the part to play ([startMs] up to [endMs]; 0 = to the end) and an optional
+ * crossfade at the seam ([seamMs]) so the end melts into the start like a GIF. [durMs] is the
+ * whole video's length.
+ */
+data class Loop(val durMs: Long = 0L, val startMs: Long = 0L, val endMs: Long = 0L, val seamMs: Long = 0L) {
+    fun end(): Long = if (endMs in (startMs + 1)..durMs) endMs else durMs
+    val trimmed: Boolean get() = startMs > 0L || (endMs in 1 until durMs)
 }
 
 data class Album(val id: String, val name: String, val images: List<WallImage>)
@@ -165,7 +182,10 @@ object Library {
         update { list ->
             list.map { a -> if (a.id == albumId) a.copy(images = a.images.filter { it.id != imageId }) else a }
         }
-        if (img != null) runCatching { file(img).delete() }
+        if (img != null) {
+            runCatching { file(img).delete() }
+            img.motion?.let { m -> runCatching { File(dir ?: File("/"), m).delete() } }
+        }
         cleanAi()
     }
 
@@ -176,12 +196,32 @@ object Library {
             list.map { a ->
                 if (a.id != albumId) a
                 else a.copy(images = a.images.map {
-                    if (it.id == imageId) it.copy(file = newImg.file, w = newImg.w, h = newImg.h, crops = emptyMap()) else it
+                    if (it.id == imageId) {
+                        it.copy(
+                            file = newImg.file, w = newImg.w, h = newImg.h, crops = emptyMap(),
+                            motion = newImg.motion, loop = newImg.loop,
+                        )
+                    } else {
+                        it
+                    }
                 })
             }
         }
         if (old.file != newImg.file) runCatching { file(old).delete() }
+        if (old.motion != null && old.motion != newImg.motion) runCatching { File(dir ?: File("/"), old.motion).delete() }
         cleanAi()
+    }
+
+    /** The video or GIF of a moving wallpaper. */
+    fun motionFile(img: WallImage): File? = img.motion?.let { File(dir ?: File("/"), it) }
+
+    fun setLoop(albumId: String, imageId: String, loop: Loop) {
+        update { list ->
+            list.map { a ->
+                if (a.id != albumId) a
+                else a.copy(images = a.images.map { if (it.id == imageId) it.copy(loop = loop) else it })
+            }
+        }
     }
 
     fun setCrops(albumId: String, imageId: String, crops: Map<String, Crop>) {
@@ -230,12 +270,19 @@ object Library {
                             Crop.from(o.optJSONObject("tall"))?.let { crops["home-cover-portrait"] = it }
                             Crop.from(o.optJSONObject("wide"))?.let { crops["home-main-portrait"] = it }
                         }
+                        val lo = o.optJSONObject("loop")
                         WallImage(
                             id = o.getString("id"),
                             file = o.getString("file"),
                             w = o.optInt("w", 0),
                             h = o.optInt("h", 0),
                             crops = crops,
+                            motion = if (o.has("motion")) o.optString("motion") else null,
+                            loop = if (lo != null) {
+                                Loop(lo.optLong("d"), lo.optLong("s"), lo.optLong("e"), lo.optLong("x"))
+                            } else {
+                                Loop()
+                            },
                         )
                     },
                 )
@@ -254,6 +301,11 @@ object Library {
                 val imgs = JSONArray()
                 for (img in a.images) {
                     val o = JSONObject().put("id", img.id).put("file", img.file).put("w", img.w).put("h", img.h)
+                    if (img.motion != null) {
+                        o.put("motion", img.motion)
+                        o.put("loop", JSONObject().put("d", img.loop.durMs).put("s", img.loop.startMs)
+                            .put("e", img.loop.endMs).put("x", img.loop.seamMs))
+                    }
                     if (img.crops.isNotEmpty()) {
                         val co = JSONObject()
                         img.crops.forEach { (k, c) -> co.put(k, c.toJson()) }

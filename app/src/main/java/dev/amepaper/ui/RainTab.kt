@@ -114,6 +114,12 @@ fun RainTab() {
                     ) { Text("Home") }
                 }
             }
+            RowDivider()
+            SwitchPref(
+                "Rain over videos & GIFs",
+                "Off: moving wallpapers play on their own, without rain",
+                pref(K.RAIN_ON_MOTION),
+            )
         }
 
         SectionLabel("Presets")

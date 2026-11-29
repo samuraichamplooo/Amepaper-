@@ -31,6 +31,7 @@ sealed interface Route {
     data object Main : Route
     data class AlbumRoute(val id: String) : Route
     data class CropRoute(val albumId: String, val imageId: String, val screen: Screen = Screen.HOME) : Route
+    data class LoopRoute(val albumId: String, val imageId: String) : Route
     data object Settings : Route
 }
 
@@ -55,6 +56,7 @@ fun AppRoot() {
         Route.Main -> MainScreen(tab, { tab = it }, push)
         is Route.AlbumRoute -> AlbumScreen(r.id, push, pop)
         is Route.CropRoute -> CropScreen(r.albumId, r.imageId, r.screen, pop)
+        is Route.LoopRoute -> LoopScreen(r.albumId, r.imageId, pop)
         Route.Settings -> SettingsScreen(pop)
     }
 }

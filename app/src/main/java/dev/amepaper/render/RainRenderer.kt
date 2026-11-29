@@ -36,7 +36,19 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         var scroll = false
         val rect = floatArrayOf(0f, 0f, 1f, 1f)
         val cover = floatArrayOf(0f, 0f, 1f, 1f)
+        /** Video or GIF playing on this layer (the poster still shows until its first frame). */
+        var motionSpec: MotionSpec? = null
+        var motion: MotionLayer? = null
+        var motionFailed = false
     }
+
+    private val motionGl = MotionGL()
+    private var playing = true
+
+    /** A video or GIF is on screen, so frames must keep coming (read from the main thread). */
+    @Volatile
+    var hasMotion = false
+        private set
 
     private val vertSrc = ctx.resources.openRawResource(R.raw.rain_vert).bufferedReader().use { it.readText() }
     private val fragSrc = ctx.resources.openRawResource(R.raw.rain_frag).bufferedReader().use { it.readText() }
@@ -95,6 +107,10 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         l.fx = fx
         l.scroll = scroll
         l.dirty = true
+        l.motion?.release(true)
+        l.motion = null
+        l.motionSpec = p.motion
+        l.motionFailed = false
         if (target != cur) {
             cur = target
             fadeMs = max(50f, durationMs)
@@ -102,6 +118,12 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         } else {
             mix = cur.toFloat()
         }
+    }
+
+    /** Pause or resume videos and GIFs (when the wallpaper is hidden or shown). GL thread. */
+    fun setPlaying(v: Boolean) {
+        playing = v
+        for (l in layers) l.motion?.let { if (v) it.play() else it.pause() }
     }
 
     fun updateFx(screen: Screen, fx: FloatArray, scroll: Boolean) {
@@ -132,7 +154,11 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, quad.size * 4, buf, GLES30.GL_STATIC_DRAW)
         blank = makeBlank()
+        motionGl.init()
         for (l in layers) {
+            // the old context (and every texture in it) is gone; players restart on the next frame
+            l.motion?.release(false)
+            l.motion = null
             l.tex = 0
             l.mid = 0
             l.fog = 0
@@ -180,18 +206,23 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
             pendingDelete.clear()
         }
         for (l in layers) if (l.dirty) upload(l)
+        updateMotion(now)
 
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, w, h)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         if (program == 0) return
 
         GLES30.glUseProgram(program)
-        bindTex(0, layers[0].tex)
-        bindTex(1, layers[0].fog)
-        bindTex(2, layers[1].tex)
-        bindTex(3, layers[1].fog)
-        bindTex(4, layers[0].mid)
-        bindTex(5, layers[1].mid)
+        val m0 = layers[0].motion?.takeIf { it.ready }
+        val m1 = layers[1].motion?.takeIf { it.ready }
+        bindTex(0, m0?.sharp ?: layers[0].tex)
+        bindTex(1, m0?.fog ?: layers[0].fog)
+        bindTex(2, m1?.sharp ?: layers[1].tex)
+        bindTex(3, m1?.fog ?: layers[1].fog)
+        bindTex(4, m0?.mid ?: layers[0].mid)
+        bindTex(5, m1?.mid ?: layers[1].mid)
         GLES30.glUniform1i(u("uTexA"), 0)
         GLES30.glUniform1i(u("uFogA"), 1)
         GLES30.glUniform1i(u("uTexB"), 2)
@@ -231,6 +262,47 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** Starts, advances and stops the videos/GIFs of the layers that can be seen. */
+    private fun updateMotion(now: Long) {
+        var any = false
+        for (i in layers.indices) {
+            val l = layers[i]
+            val spec = l.motionSpec
+            val seen = 1f - abs(mix - i) > 0.001f
+            if (spec == null || !seen || l.motionFailed) {
+                if (l.motion != null && !seen) {
+                    l.motion?.release(true)
+                    l.motion = null
+                }
+                continue
+            }
+            var m = l.motion
+            if (m == null) {
+                m = try {
+                    MotionLayer(spec, motionGl)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Couldn't start the video", t)
+                    null
+                }
+                l.motion = m
+                if (m == null) {
+                    l.motionFailed = true
+                    continue
+                }
+                if (playing) m.play()
+            }
+            m.update(now)
+            if (m.failed) {
+                m.release(true)
+                l.motion = null
+                l.motionFailed = true
+                continue
+            }
+            any = true
+        }
+        hasMotion = any
+    }
 
     private fun u(name: String): Int = loc[name] ?: -1
 
