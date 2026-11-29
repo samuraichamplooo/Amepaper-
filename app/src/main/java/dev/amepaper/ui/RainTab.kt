@@ -126,6 +126,19 @@ fun RainTab() {
             }
         }
 
+        SectionLabel("Frosted glass")
+        GroupCard {
+            Spacer(Modifier.height(8.dp))
+            SliderPref("Frost", pref(K.FROST))
+            Text(
+                "Turns the glass frosted and blurry. Works with or without rain; raindrops and their trails " +
+                    "stay clear, like water on real frosted glass.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+            )
+        }
+
         SectionLabel("Customization")
         GroupCard {
             Spacer(Modifier.height(8.dp))

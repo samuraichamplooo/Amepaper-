@@ -126,6 +126,7 @@ class WallpaperController(
         Library.init(app)
         sp.registerOnSharedPreferenceChangeListener(this)
         renderer.params = RainParams.read(sp)
+        renderer.frost = sp.get(K.FROST).coerceIn(0f, 1f)
         scope.launch {
             Library.albums.collect { refresh(fade = true) }
         }
@@ -261,6 +262,7 @@ class WallpaperController(
 
     private fun pushParams() {
         renderer.params = RainParams.read(sp)
+        renderer.frost = sp.get(K.FROST).coerceIn(0f, 1f)
         requestRender()
         kick()
     }

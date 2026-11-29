@@ -128,6 +128,8 @@ object K {
     val DROPLETS = FloatKey("droplets", 0.7f)
     val DROP_SIZE = FloatKey("drop_size", 1f)
     val FOG = FloatKey("fog", 0.3f)
+    /** Frosted glass over the wallpaper (independent of the rain). */
+    val FROST = FloatKey("frost", 0f)
     val REFRACTION = FloatKey("refraction", 0.6f)
     val TRAILS = FloatKey("trails", 0.8f)
     val SPEED = FloatKey("speed", 1f)
@@ -171,6 +173,7 @@ object K {
     val RAIN_KEYS = setOf(
         RAIN_ON.name, RAIN_AMOUNT.name, DROPLETS.name, DROP_SIZE.name, FOG.name, REFRACTION.name,
         TRAILS.name, SPEED.name, IMPACTS.name, FALLING.name, WX_SYNC.name, WX_LEVEL.name, WX_DRY.name, FPS.name, SAVER.name,
+        FROST.name,
     )
 
     /** Settings that are applied in the shader without decoding the image again. */

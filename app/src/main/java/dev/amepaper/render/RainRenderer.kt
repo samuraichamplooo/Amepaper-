@@ -50,6 +50,10 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     @Volatile
     var xOffset = 0.5f
 
+    /** Frosted glass amount (0..1), separate from the rain so it works on its own. */
+    @Volatile
+    var frost = 0f
+
     /** True while a cross-fade is running (read from the main thread). */
     @Volatile
     var fading = false
@@ -223,6 +227,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform1f(u("uTrail"), p.trails)
         GLES30.glUniform1f(u("uImpact"), p.impacts)
         GLES30.glUniform1f(u("uFall"), p.falling)
+        GLES30.glUniform1f(u("uFrost"), frost)
 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glEnableVertexAttribArray(0)
@@ -358,7 +363,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         private val UNIFORMS = listOf(
             "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA",
             "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB",
-            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh",
+            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uFrost",
         )
     }
 }

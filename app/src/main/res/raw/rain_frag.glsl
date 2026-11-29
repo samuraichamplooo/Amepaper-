@@ -24,7 +24,8 @@ uniform vec4 uFxB;
 uniform float uMix;        // 0 = layer A, 1 = layer B
 
 uniform vec2 uRes;         // surface size, px
-uniform vec3 uFallPh;      // falling-rain scroll per depth layer (wrapped on the CPU, seamless)
+uniform vec3 uFallPh;
+uniform float uFrost;      // frosted glass, 0..1 (works with or without rain)      // falling-rain scroll per depth layer (wrapped on the CPU, seamless)
 uniform float uTime;       // seconds (already multiplied by speed)
 uniform float uRain;       // sliding drops 0..1
 uniform float uDrops;      // droplets on the glass 0..1
@@ -324,8 +325,23 @@ vec3 applyFx(vec3 c, vec2 s, vec4 fx) {
 vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec4 fx, vec2 s,
            Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
     float vis = fx.w;
-    float blur = uFog * vis * (1.0 - clearAmt);
-    vec3 base = sampleImage(tex, mid, fog, rect, cover, clamp(s + ringDisp * vis, vec2(0.0), vec2(1.0)), blur);
+    // Frosted glass scatters light: every point sees a slightly different spot of the scene, blurred
+    // and a little milky. Water makes frosted glass see-through, so drops and their trails stay clear.
+    float fr = uFrost * (1.0 - clearAmt);
+    float fe = pow(fr, 0.6);                                   // eased so low settings already show
+    vec2 sp = s + ringDisp * vis;
+    if (fr > 0.001) {
+        vec2 px = floor(s * uRes);
+        vec2 fine = h22(px * 1.37 + 11.0) - 0.5;              // per-pixel grit
+        vec2 grain = h22(floor(s * uRes / 3.0) + 5.0) - 0.5;  // coarser etching
+        sp += (fine * 0.55 + grain * 0.9) * (2.0 + 6.0 * fe) * fe / uRes;
+    }
+    float blur = max(uFog * vis * (1.0 - clearAmt), fe * 0.85);
+    vec3 base = sampleImage(tex, mid, fog, rect, cover, clamp(sp, vec2(0.0), vec2(1.0)), blur);
+    if (fr > 0.001) {
+        base = mix(base, base * 0.8 + vec3(0.15, 0.155, 0.165), fr * 0.6);      // milky, slightly cool
+        base += (h21(floor(s * uRes) + 3.7) - 0.5) * 0.05 * fr;                 // frosty sparkle
+    }
     base += vec3(0.9, 0.93, 1.0) * fall * vis;
     base *= 1.0 + ringAmt * 0.12 * vis;
     float m = best.m * vis;
