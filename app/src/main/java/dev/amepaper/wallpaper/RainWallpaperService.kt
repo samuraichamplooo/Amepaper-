@@ -72,7 +72,8 @@ class RainWallpaperService : WallpaperService() {
                 preview = isPreview,
             )
             renderer.onSize = { w, h -> c.postSurfaceSize(w, h) }
-            // let Android (and One UI's Color palette) pick up the colors of the current picture
+            // let Android (and One UI's Color palette) pick up the colors of the current picture,
+            // and tell the Aisatsu widget so its colors follow at once
             c.onColorsChanged = {
                 if (Build.VERSION.SDK_INT >= 27) {
                     try {
@@ -80,6 +81,7 @@ class RainWallpaperService : WallpaperService() {
                     } catch (_: Throwable) {
                     }
                 }
+                if (!isPreview) AisatsuPing.send(service, c.themePalette)
             }
             controller = c
             engines.add(this)
