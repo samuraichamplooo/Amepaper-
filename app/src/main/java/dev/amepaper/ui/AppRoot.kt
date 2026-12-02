@@ -31,6 +31,7 @@ sealed interface Route {
     data object Main : Route
     data class AlbumRoute(val id: String) : Route
     data class CropRoute(val albumId: String, val imageId: String, val screen: Screen = Screen.HOME) : Route
+    data class LookRoute(val albumId: String, val imageId: String) : Route
     data object Settings : Route
 }
 
@@ -39,6 +40,7 @@ private class TabSpec(val label: String, val icon: Int)
 private val TABS = listOf(
     TabSpec("Wallpaper", R.drawable.ic_tab_wallpaper),
     TabSpec("Rain", R.drawable.ic_tab_rain),
+    TabSpec("Look", R.drawable.ic_tab_look),
     TabSpec("Library", R.drawable.ic_tab_library),
 )
 
@@ -54,7 +56,8 @@ fun AppRoot() {
     when (val r = stack.last()) {
         Route.Main -> MainScreen(tab, { tab = it }, push)
         is Route.AlbumRoute -> AlbumScreen(r.id, push, pop)
-        is Route.CropRoute -> CropScreen(r.albumId, r.imageId, r.screen, pop)
+        is Route.CropRoute -> CropScreen(r.albumId, r.imageId, r.screen, pop) { push(Route.LookRoute(r.albumId, r.imageId)) }
+        is Route.LookRoute -> LookScreen(r.albumId, r.imageId, pop)
         Route.Settings -> SettingsScreen(pop)
     }
 }
@@ -89,6 +92,7 @@ private fun MainScreen(tab: Int, onTab: (Int) -> Unit, push: (Route) -> Unit) {
             when (tab) {
                 0 -> WallpaperTab(push)
                 1 -> RainTab()
+                2 -> LookTab()
                 else -> LibraryTab(push)
             }
         }

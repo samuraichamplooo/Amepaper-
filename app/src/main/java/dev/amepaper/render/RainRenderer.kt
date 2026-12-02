@@ -32,7 +32,8 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         var fog = 0
         var texGen = -1
         var dirty = false
-        var fx = floatArrayOf(1f, 0f, 0f, 1f)
+        /** 16 floats: fx (bright, vignette, gray, rain), look, shade, motion — see the shader's uniforms. */
+        var fx = defaultFx()
         var scroll = false
         val rect = floatArrayOf(0f, 0f, 1f, 1f)
         val cover = floatArrayOf(0f, 0f, 1f, 1f)
@@ -50,9 +51,13 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     @Volatile
     var xOffset = 0.5f
 
-    /** Frosted glass amount (0..1), separate from the rain so it works on its own. */
+    /** Real time (not sped up), for the slow drift and the light specks. */
+    private var clock = 0.0
+
+    /** A visible picture has drift or light specks, so frames must keep coming (read on the main thread). */
     @Volatile
-    var frost = 0f
+    var ambient = false
+        private set
 
     /** True while a cross-fade is running (read from the main thread). */
     @Volatile
@@ -163,10 +168,13 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
             // back after being hidden: the rain carried on meanwhile, so show where it would be now
             // (and keep the clock small, which keeps the motion precise)
             time = (time + min(gap / 1e9, 900.0) * p.speed) % 3600.0
+            clock = (clock + min(gap / 1e9, 900.0)) % 3600.0
             dt = 0.1f
         } else {
             dt = (max(gap, 0L) / 1e9f).coerceAtMost(0.1f)
             time += dt * p.speed
+            clock += dt
+            if (clock > 3600.0) clock -= 3600.0
             if (time > 20000.0) time -= 20000.0
         }
         lastNanos = now
@@ -227,7 +235,18 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform1f(u("uTrail"), p.trails)
         GLES30.glUniform1f(u("uImpact"), p.impacts)
         GLES30.glUniform1f(u("uFall"), p.falling)
-        GLES30.glUniform1f(u("uFrost"), frost)
+        GLES30.glUniform1f(u("uClock"), clock.toFloat())
+        // drift phases in double precision, wrapped so the motion never jumps
+        val tau = Math.PI * 2
+        GLES30.glUniform3f(
+            u("uDriftPh"),
+            ((clock * 0.05 * 0.9) % tau).toFloat(),
+            ((clock * 0.05 * 0.61) % tau).toFloat(),
+            ((clock * 0.05 * 0.47) % tau).toFloat(),
+        )
+        ambient = layers.withIndex().any { (i, l) ->
+            l.prepared != null && 1f - abs(mix - i) > 0.001f && (l.fx[12] > 0.5f || l.fx[13] > 0.001f)
+        }
 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glEnableVertexAttribArray(0)
@@ -248,6 +267,9 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform4f(u("uRect$s"), l.rect[0], l.rect[1], l.rect[2], l.rect[3])
         GLES30.glUniform4f(u("uCover$s"), l.cover[0], l.cover[1], l.cover[2], l.cover[3])
         GLES30.glUniform4f(u("uFx$s"), l.fx[0], l.fx[1], l.fx[2], l.fx[3])
+        GLES30.glUniform4f(u("uLook$s"), l.fx[4], l.fx[5], l.fx[6], l.fx[7])
+        GLES30.glUniform4f(u("uShade$s"), l.fx[8], l.fx[9], l.fx[10], l.fx[11])
+        GLES30.glUniform4f(u("uMove$s"), l.fx[12], l.fx[13], l.fx[14], l.fx[15])
     }
 
     /** Where the image sits on screen, in 0..1 screen coordinates (top-left origin). */
@@ -361,9 +383,17 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     companion object {
         private const val TAG = "AmeRenderer"
         private val UNIFORMS = listOf(
-            "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA",
-            "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB",
-            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uFrost",
+            "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA", "uLookA", "uShadeA", "uMoveA",
+            "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB", "uLookB", "uShadeB", "uMoveB",
+            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uClock", "uDriftPh",
+        )
+
+        /** No effects: full brightness, rain visible, whole-screen frost off, shade off. */
+        fun defaultFx(): FloatArray = floatArrayOf(
+            1f, 0f, 0f, 1f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 0.3f, 0f,
+            0f, 0f, 0.3f, 0f,
         )
     }
 }

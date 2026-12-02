@@ -77,6 +77,8 @@ data class WallImage(
     val h: Int,
     /** Framings the user set, keyed by [Placement.key]. Others follow these (see CropMath). */
     val crops: Map<String, Crop> = emptyMap(),
+    /** This picture's own look (null = the default look). */
+    val look: Look? = null,
 ) {
     val hasCrop: Boolean get() = crops.isNotEmpty()
 }
@@ -184,6 +186,19 @@ object Library {
         cleanAi()
     }
 
+    fun findImage(imageId: String): WallImage? =
+        _albums.value.firstNotNullOfOrNull { a -> a.images.firstOrNull { it.id == imageId } }
+
+    /** Gives a picture its own look, or (null) puts it back on the default look. */
+    fun setLook(albumId: String, imageId: String, look: Look?) {
+        update { list ->
+            list.map { a ->
+                if (a.id != albumId) a
+                else a.copy(images = a.images.map { if (it.id == imageId) it.copy(look = look) else it })
+            }
+        }
+    }
+
     fun setCrops(albumId: String, imageId: String, crops: Map<String, Crop>) {
         update { list ->
             list.map { a ->
@@ -236,6 +251,7 @@ object Library {
                             w = o.optInt("w", 0),
                             h = o.optInt("h", 0),
                             crops = crops,
+                            look = o.optJSONObject("look")?.let { Look.from(it) },
                         )
                     },
                 )
@@ -254,6 +270,7 @@ object Library {
                 val imgs = JSONArray()
                 for (img in a.images) {
                     val o = JSONObject().put("id", img.id).put("file", img.file).put("w", img.w).put("h", img.h)
+                    img.look?.let { o.put("look", it.toJson()) }
                     if (img.crops.isNotEmpty()) {
                         val co = JSONObject()
                         img.crops.forEach { (k, c) -> co.put(k, c.toJson()) }

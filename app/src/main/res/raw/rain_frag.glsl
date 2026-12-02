@@ -14,6 +14,9 @@ uniform sampler2D uFogA;   // heavily blurred copy (also fills letterbox bars)
 uniform vec4 uRectA;       // image rect on screen (x0, y0, x1, y1), 0..1, top-left origin
 uniform vec4 uCoverA;      // rect where the image would cover the screen
 uniform vec4 uFxA;         // x brightness, y vignette, z grayscale, w rain visibility
+uniform vec4 uLookA;       // x frost, y frost strip at the top (>= 1 = whole screen), z strip at the bottom, w pop
+uniform vec4 uShadeA;      // x widget shade top, y shade bottom, z reach, w depth blur
+uniform vec4 uMoveA;       // x drift on, y light specks, z per-picture seed
 
 uniform sampler2D uTexB;
 uniform sampler2D uMidB;
@@ -21,11 +24,15 @@ uniform sampler2D uFogB;
 uniform vec4 uRectB;
 uniform vec4 uCoverB;
 uniform vec4 uFxB;
+uniform vec4 uLookB;
+uniform vec4 uShadeB;
+uniform vec4 uMoveB;
 uniform float uMix;        // 0 = layer A, 1 = layer B
 
 uniform vec2 uRes;         // surface size, px
-uniform vec3 uFallPh;
-uniform float uFrost;      // frosted glass, 0..1 (works with or without rain)      // falling-rain scroll per depth layer (wrapped on the CPU, seamless)
+uniform vec3 uFallPh;      // falling-rain scroll per depth layer (wrapped on the CPU, seamless)
+uniform vec3 uDriftPh;     // slow drift phases (wrapped on the CPU, seamless)
+uniform float uClock;      // real seconds, for the light specks
 uniform float uTime;       // seconds (already multiplied by speed)
 uniform float uRain;       // sliding drops 0..1
 uniform float uDrops;      // droplets on the glass 0..1
@@ -322,32 +329,110 @@ vec3 applyFx(vec3 c, vec2 s, vec4 fx) {
     return c * fx.x;
 }
 
-vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec4 fx, vec2 s,
-           Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
+// ---------------------------------------------------------------- looks (work with or without rain)
+
+// Slow zoom-and-pan behind the glass (Ken Burns). Always zoomed in a little, so no edges show.
+vec2 drift(vec2 s, float on, float seed) {
+    if (on < 0.5) return s;
+    float z = 1.065 + 0.045 * sin(uDriftPh.x + seed * 6.0);
+    vec2 pan = vec2(sin(uDriftPh.y + seed * 3.0), sin(uDriftPh.z + seed * 5.0)) * 0.5 * (1.0 - 1.0 / z);
+    return 0.5 + (s - 0.5) / z + pan;
+}
+
+// Where the frost is: the whole screen, or soft strips at the top and/or bottom behind the widgets.
+float frostMask(vec2 s, float top, float bottom) {
+    if (top >= 0.999) return 1.0;
+    float f = 0.035;
+    float m = top > 0.001 ? 1.0 - smoothstep(top - f, top + f, s.y) : 0.0;
+    if (bottom > 0.001) m = max(m, smoothstep(1.0 - bottom - f, 1.0 - bottom + f, s.y));
+    return m;
+}
+
+// Vibrance (lifts dull colours more than bright ones) and a gentle S-curve.
+vec3 popColor(vec3 c, float p) {
+    float l = dot(c, vec3(0.299, 0.587, 0.114));
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    c = clamp(mix(vec3(l), c, 1.0 + p * 0.75 * (1.0 - sat)), 0.0, 1.0);
+    return mix(c, c * c * (3.0 - 2.0 * c), p * 0.45);
+}
+
+// Soft bokeh lights drifting slowly upward, tinted by the picture.
+vec3 specks(vec2 s, float amt, float seed, vec3 tint) {
+    float aspect = uRes.x / uRes.y;
+    vec2 b = vec2(s.x * aspect, s.y);
+    float acc = 0.0;
+    for (int i = 0; i < 2; i++) {
+        float fi = float(i);
+        float S = mix(3.0, 5.2, fi);
+        vec2 q = b * S + vec2(fi * 0.37, fi * 0.61);
+        vec2 id = floor(q);
+        vec2 f = fract(q);
+        float n = h21(id + seed * 3.1 + fi * 13.0);
+        if (n > 0.08 + amt * 0.85) continue;
+        float rate = 0.05 + 0.05 * h21(id + 7.0 + fi + seed);
+        float p = uClock * rate + n * 5.0;
+        float k = floor(p);
+        float life = p - k;
+        vec2 h = h22(id + k * 3.1 + fi * 5.0 + seed);
+        vec2 c = 0.3 + 0.4 * h;
+        c.y -= (life - 0.5) * 0.22;                               // rises
+        c.x += sin(life * TAU + h.x * 6.0) * 0.04;                 // sways
+        float r = mix(0.1, 0.2, h.y) * (1.0 - fi * 0.35);
+        float d = length(f - c);
+        float disk = 1.0 - smoothstep(r * 0.8, r, d);
+        float rim = smoothstep(r * 0.55, r * 0.95, d) * disk;
+        float glow = exp(-d * d / (r * r * 1.8)) * 0.35;
+        float a = sin(3.14159 * life);
+        acc += (disk * 0.5 + rim * 0.3 + glow) * a * a * (0.65 + 0.35 * fi);
+    }
+    return acc * tint * 0.42;
+}
+
+vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec4 fx, vec4 look, vec4 shd, vec4 mv,
+           vec2 s, Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
     float vis = fx.w;
+    vec2 si = drift(s, mv.x, mv.z);                       // where the picture is seen behind the glass
+
     // Frosted glass scatters light: every point sees a slightly different spot of the scene, blurred
     // and a little milky. Water makes frosted glass see-through, so drops and their trails stay clear.
-    float fr = uFrost * (1.0 - clearAmt);
-    float fe = pow(fr, 0.6);                                   // eased so low settings already show
-    vec2 sp = s + ringDisp * vis;
+    float fmask = frostMask(s, look.y, look.z);
+    float fr = look.x * fmask * (1.0 - clearAmt);
+    float fe = pow(fr, 0.6);
+    vec2 sp = si + ringDisp * vis;
     if (fr > 0.001) {
         vec2 px = floor(s * uRes);
         vec2 fine = h22(px * 1.37 + 11.0) - 0.5;              // per-pixel grit
         vec2 grain = h22(floor(s * uRes / 3.0) + 5.0) - 0.5;  // coarser etching
         sp += (fine * 0.55 + grain * 0.9) * (2.0 + 6.0 * fe) * fe / uRes;
     }
-    float blur = max(uFog * vis * (1.0 - clearAmt), fe * 0.85);
-    vec3 base = sampleImage(tex, mid, fog, rect, cover, clamp(sp, vec2(0.0), vec2(1.0)), blur);
+    // depth blur: the middle stays sharp, the top and bottom soften (tilt-shift)
+    float dep = shd.w * smoothstep(0.1, 0.5, abs(s.y - 0.52));
+    float blur = max(max(uFog * vis * (1.0 - clearAmt), fe * 0.85), dep * 0.9);
+    vec2 spc = clamp(sp, vec2(0.0), vec2(1.0));
+    vec3 base = sampleImage(tex, mid, fog, rect, cover, spc, blur);
+    // pop, part 1: clarity (local contrast against the softened copy)
+    if (look.w > 0.001 && blur < 0.6) {
+        // wide radius (between the soft and foggy copies) lifts depth without edge halos
+        vec3 soft = sampleImage(tex, mid, fog, rect, cover, spc, 0.75);
+        vec3 d = base - soft;
+        base = max(base + look.w * 0.5 * (1.0 - blur * 1.6) * d / (1.0 + 2.5 * abs(d)), 0.0);
+    }
     if (fr > 0.001) {
         base = mix(base, base * 0.8 + vec3(0.15, 0.155, 0.165), fr * 0.6);      // milky, slightly cool
         base += (h21(floor(s * uRes) + 3.7) - 0.5) * 0.05 * fr;                 // frosty sparkle
+    }
+    if (look.x > 0.001 && look.y < 0.999) {
+        // a faint bright edge where a frosted strip meets clear glass
+        float ey = look.y > 0.001 ? exp(-pow((s.y - look.y) * uRes.y / 2.0, 2.0)) : 0.0;
+        float eb = look.z > 0.001 ? exp(-pow((s.y - 1.0 + look.z) * uRes.y / 2.0, 2.0)) : 0.0;
+        base += vec3(max(ey, eb) * 0.07 * look.x);
     }
     base += vec3(0.9, 0.93, 1.0) * fall * vis;
     base *= 1.0 + ringAmt * 0.12 * vis;
     float m = best.m * vis;
     if (m > 0.001) {
         // inside a drop the picture is sharp (it's a lens focused on the scene)
-        vec3 refr = sampleImage(tex, mid, fog, rect, cover, clamp(s + disp, vec2(0.0), vec2(1.0)), 0.0);
+        vec3 refr = sampleImage(tex, mid, fog, rect, cover, clamp(si + disp, vec2(0.0), vec2(1.0)), 0.0);
         float nd = clamp(length(best.e), 0.0, 1.0);
         float hgt = sqrt(max(0.0, 1.0 - nd * nd));
         vec3 N = normalize(vec3(best.e * 1.25, hgt + 0.1));
@@ -362,7 +447,19 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
         c += spec * 0.45;
         base = mix(base, c, m);
     }
-    return applyFx(base, s, fx);
+    base = applyFx(base, s, fx);
+    // pop, part 2: vibrance and contrast
+    if (look.w > 0.001) base = popColor(base, look.w);
+    if (mv.y > 0.001) {
+        vec3 scene = sampleImage(tex, mid, fog, rect, cover, si, 1.0);
+        vec3 tint = mix(vec3(1.0, 0.93, 0.8), scene * 1.4 + 0.3, 0.45);
+        base += specks(s, mv.y, mv.z, tint) * (1.0 - fr * 0.5);
+    }
+    // widget shade: a soft darkening behind the clock and widgets at the top (and bottom)
+    float gt = clamp(1.0 - s.y / max(shd.z, 0.02), 0.0, 1.0);
+    float gb = clamp(1.0 - (1.0 - s.y) / max(shd.z * 0.8, 0.02), 0.0, 1.0);
+    float dark = max(shd.x * gt * gt * (3.0 - 2.0 * gt), shd.y * gb * gb * (3.0 - 2.0 * gb));
+    return base * (1.0 - 0.82 * dark);
 }
 
 void main() {
@@ -422,12 +519,12 @@ void main() {
 
     vec3 col;
     if (uMix <= 0.001) {
-        col = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        col = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
     } else if (uMix >= 0.999) {
-        col = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        col = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
     } else {
-        vec3 a = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
-        vec3 c = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        vec3 a = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        vec3 c = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
         col = mix(a, c, smoothstep(0.0, 1.0, uMix));
     }
     fragColor = vec4(col, 1.0);

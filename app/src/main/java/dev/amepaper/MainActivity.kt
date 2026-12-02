@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
     /** In static mode, any change to pictures, framing or effects updates the wallpaper. */
     private val staticSync = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
         if (key == null || !StaticWall.enabled(sp)) return@OnSharedPreferenceChangeListener
-        if (key in K.IMAGE_KEYS || key in K.LIGHT_FX_KEYS || key == K.REFRESH.name) StaticWall.applySoon(this)
+        if (key in K.IMAGE_KEYS || key in K.LIGHT_FX_KEYS || key in K.LOOK_KEYS || key == K.REFRESH.name) StaticWall.applySoon(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

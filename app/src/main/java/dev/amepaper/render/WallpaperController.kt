@@ -17,6 +17,7 @@ import dev.amepaper.data.Placement
 import dev.amepaper.data.Resolved
 import dev.amepaper.data.WallImage
 import dev.amepaper.data.K
+import dev.amepaper.data.Look
 import dev.amepaper.data.Library
 import dev.amepaper.data.Prefs
 import dev.amepaper.data.RainParams
@@ -94,12 +95,15 @@ class WallpaperController(
                 looping = false
                 return
             }
-            val anim = renderer.params.animated || renderer.fading || System.currentTimeMillis() < fadeUntil
+            val anim = renderer.params.animated || renderer.fading || renderer.ambient || ambientOnScreen ||
+                System.currentTimeMillis() < fadeUntil
             if (frameTimeNanos - fpsCheckedAt > 2_000_000_000L) {
                 fpsCached = targetFps()
                 fpsCheckedAt = frameTimeNanos
             }
-            val interval = 1_000_000_000L / fpsCached
+            // drift and specks are slow: without rain, 24 fps is plenty and saves battery
+            val fps = if (renderer.params.animated || renderer.fading) fpsCached else minOf(fpsCached, 24)
+            val interval = 1_000_000_000L / fps
             // a little slack so e.g. 60 fps lands exactly on every other vsync of a 120 Hz screen
             if (frameTimeNanos - lastFrameNs >= interval - 2_000_000L || !anim) {
                 lastFrameNs = frameTimeNanos
@@ -126,9 +130,11 @@ class WallpaperController(
         Library.init(app)
         sp.registerOnSharedPreferenceChangeListener(this)
         renderer.params = RainParams.read(sp)
-        renderer.frost = sp.get(K.FROST).coerceIn(0f, 1f)
         scope.launch {
-            Library.albums.collect { refresh(fade = true) }
+            Library.albums.collect {
+                refresh(fade = true)
+                pushFx()   // a picture's own look may have changed
+            }
         }
     }
 
@@ -215,7 +221,7 @@ class WallpaperController(
                 refresh(fade = visible)
             }
             key in K.RAIN_KEYS -> pushParams()
-            key in K.LIGHT_FX_KEYS -> pushFx()
+            key in K.LIGHT_FX_KEYS || key in K.LOOK_KEYS -> pushFx()
             key in K.IMAGE_KEYS -> {
                 refresh(fade = key == K.HOME_IMAGE.name || key == K.LOCK_IMAGE.name)
                 if (!preview && sp.get(K.STATIC_MODE)) dev.amepaper.wallpaper.StaticWall.applySoon(app)
@@ -232,6 +238,26 @@ class WallpaperController(
         return if (sp.get(fx.blurOn)) sp.get(fx.blurAmt) else 0f
     }
 
+    /**
+     * Preview only: show this picture instead of the current one (the Look screen previews a
+     * picture's own look). Null = the current wallpaper.
+     */
+    @Volatile
+    var pinned: String? = null
+        set(value) {
+            field = value
+            main.post {
+                refresh(fade = false)
+                pushFx()
+            }
+        }
+
+    private fun imageFor(s: Screen): WallImage? = pinned?.let { Library.findImage(it) } ?: Changer.current(sp, s)
+
+    /** The picture on screen has drift or light specks, so frames must keep coming. */
+    @Volatile
+    private var ambientOnScreen = false
+
     private fun fxFor(s: Screen): FloatArray {
         val fx = K.fx(s)
         var bright = if (sp.get(fx.brightOn)) sp.get(fx.brightAmt) else 1f
@@ -242,8 +268,29 @@ class WallpaperController(
         }
         val vig = if (sp.get(fx.vigOn)) sp.get(fx.vigAmt) else 0f
         val gray = if (sp.get(fx.grayOn)) sp.get(fx.grayAmt) else 0f
-        val rain = if (sp.get(if (s == Screen.HOME) K.RAIN_HOME else K.RAIN_LOCK)) 1f else 0f
-        return floatArrayOf(bright, vig, gray, rain)
+        val img = imageFor(s)
+        val look = Look.of(sp, img)
+        val rain = if (sp.get(if (s == Screen.HOME) K.RAIN_HOME else K.RAIN_LOCK) && look.rain) 1f else 0f
+        // frost area: whole screen, a strip at the top, or strips at the top and bottom
+        val stripTop = if (look.frostArea == "all") 1.5f else look.strip
+        val stripBottom = if (look.frostArea == "edges") look.strip * 0.8f else 0f
+        // automatic shade: only as much as the picture's own brightness needs
+        val p = prepared[s]
+        fun auto(lum: Float?): Float = if (!look.autoShade) 1f else smooth(0.28f, 0.68f, lum ?: 0.5f)
+        val shadeTop = look.shadeTop * auto(p?.topLum)
+        val shadeBottom = look.shadeBottom * auto(p?.bottomLum)
+        val seed = ((img?.id?.hashCode() ?: 0) and 0xffff) / 65535f
+        return floatArrayOf(
+            bright, vig, gray, rain,
+            look.frost, stripTop, stripBottom, look.pop,
+            shadeTop, shadeBottom, look.reach, look.depth,
+            if (look.drift) 1f else 0f, look.specks, seed, 0f,
+        )
+    }
+
+    private fun smooth(e0: Float, e1: Float, x: Float): Float {
+        val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun scrollFor(s: Screen): Boolean =
@@ -256,13 +303,12 @@ class WallpaperController(
 
     private fun keyFor(s: Screen): String? {
         if (w == 0 || h == 0) return null
-        val img = Changer.current(sp, s) ?: return ImagePrep.placeholderKey(s, w, h)
+        val img = imageFor(s) ?: return ImagePrep.placeholderKey(s, w, h)
         return ImagePrep.keyFor(img, cropFor(img, s).crop, s, w, h, scaleMode(), blurFor(s))
     }
 
     private fun pushParams() {
         renderer.params = RainParams.read(sp)
-        renderer.frost = sp.get(K.FROST).coerceIn(0f, 1f)
         requestRender()
         kick()
     }
@@ -298,6 +344,7 @@ class WallpaperController(
         shownKey = p.key
         writeStatus(describe(p.screen, null))
         val fx = fxFor(p.screen)
+        if (p.screen == screen) ambientOnScreen = fx[12] > 0.5f || fx[13] > 0.001f
         val scroll = scrollFor(p.screen)
         val doFade = fade && visible
         if (doFade) fadeUntil = System.currentTimeMillis() + durationMs.toLong() + 150L
@@ -310,7 +357,7 @@ class WallpaperController(
         val key = keyFor(s) ?: return
         if (loading[s] == key) return
         loading[s] = key
-        val img = Changer.current(sp, s)
+        val img = imageFor(s)
         val crop = img?.let { cropFor(it, s).crop }
         val mode = scaleMode()
         val blur = blurFor(s)
@@ -337,6 +384,7 @@ class WallpaperController(
                     }
                 }
                 val err = error
+                p?.measure()
                 val col = p?.let { colorsOf(it.sharp) }
                 main.post {
                     onLoaded(s, key, p, ww, hh, fade, col)
@@ -387,7 +435,7 @@ class WallpaperController(
     }
 
     private fun describe(s: Screen, error: String?): String {
-        val img = Changer.current(sp, s)
+        val img = imageFor(s)
         val r = img?.let { cropFor(it, s) }
         val c = r?.crop
         val cropText = when {

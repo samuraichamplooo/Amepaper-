@@ -29,7 +29,31 @@ class Prepared(
     val srcW: Float,
     val srcH: Float,
     val mode: ScaleMode,
-)
+) {
+    /** How bright the top and bottom of the framed picture are (0..1), for the automatic widget shade. */
+    var topLum = 0.5f
+    var bottomLum = 0.5f
+
+    fun measure() {
+        try {
+            val b = Bitmap.createScaledBitmap(sharp, 24, 48, true)
+            fun avg(y0: Int, y1: Int): Float {
+                var sum = 0f
+                var n = 0
+                for (y in y0 until y1) for (x in 0 until 24) {
+                    val c = b.getPixel(x, y)
+                    sum += (0.299f * ((c shr 16) and 0xff) + 0.587f * ((c shr 8) and 0xff) + 0.114f * (c and 0xff)) / 255f
+                    n++
+                }
+                return if (n == 0) 0.5f else sum / n
+            }
+            topLum = avg(0, 12)
+            bottomLum = avg(38, 48)
+            if (b !== sharp) b.recycle()
+        } catch (_: Throwable) {
+        }
+    }
+}
 
 object ImagePrep {
     private const val MAX_TEX = 4096f

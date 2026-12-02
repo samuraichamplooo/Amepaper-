@@ -28,6 +28,7 @@ import androidx.work.workDataOf
 import dev.amepaper.data.Changer
 import dev.amepaper.data.CropMath
 import dev.amepaper.data.K
+import dev.amepaper.data.Look
 import dev.amepaper.data.Library
 import dev.amepaper.data.Placement
 import dev.amepaper.data.Prefs
@@ -163,6 +164,7 @@ object StaticWall {
             if (sp.get(fx.brightOn)) sp.get(fx.brightAmt) else 1f,
             if (sp.get(fx.vigOn)) sp.get(fx.vigAmt) else 0f,
             if (sp.get(fx.grayOn)) sp.get(fx.grayAmt) else 0f,
+            Look.of(sp, img).let { "${it.pop}/${it.shadeTop}/${it.shadeBottom}/${it.reach}/${it.autoShade}" },
         ).joinToString("|")
     }
 
@@ -196,12 +198,39 @@ object StaticWall {
         // the same brightness and black & white as the live wallpaper's effects
         val bright = if (sp.get(fx.brightOn)) sp.get(fx.brightAmt) else 1f
         val gray = if (sp.get(fx.grayOn)) sp.get(fx.grayAmt) else 0f
-        val cm = ColorMatrix().apply { setSaturation(1f - gray.coerceIn(0f, 1f)) }
+        val look = Look.of(sp, img)
+        val cm = ColorMatrix().apply { setSaturation((1f - gray.coerceIn(0f, 1f)) * (1f + 0.35f * look.pop)) }
         cm.postConcat(ColorMatrix().apply { setScale(bright, bright, bright, 1f) })
+        if (look.pop > 0.001f) {
+            // a little extra contrast around mid-grey, like the live wallpaper's Pop
+            val k = 1f + 0.22f * look.pop
+            val o = 128f * (1f - k)
+            cm.postConcat(ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, o, 0f, k, 0f, 0f, o, 0f, 0f, k, 0f, o, 0f, 0f, 0f, 1f, 0f)))
+        }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(cm)
         }
         c.drawBitmap(p.sharp, null, dst, paint)
+
+        // widget shade, measured from the finished picture like the live wallpaper does
+        if (look.shadeTop > 0.001f || look.shadeBottom > 0.001f) {
+            val m = dev.amepaper.render.Prepared("m", s, out, out, out, 1f, 1f, mode).also { it.measure() }
+            fun auto(lum: Float) = if (!look.autoShade) 1f else ((lum - 0.28f) / 0.4f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            val top = look.shadeTop * auto(m.topLum)
+            val bottom = look.shadeBottom * auto(m.bottomLum)
+            fun band(fromTop: Boolean, amt: Float, reach: Float) {
+                if (amt <= 0.001f) return
+                val hh = reach * h
+                val a = (0.82f * amt * 255).toInt().coerceIn(0, 255)
+                val y0 = if (fromTop) 0f else h - hh
+                val y1 = if (fromTop) hh else h.toFloat()
+                val colors = if (fromTop) intArrayOf(Color.argb(a, 0, 0, 0), Color.TRANSPARENT) else intArrayOf(Color.TRANSPARENT, Color.argb(a, 0, 0, 0))
+                val g = android.graphics.LinearGradient(0f, y0, 0f, y1, colors, null, Shader.TileMode.CLAMP)
+                c.drawRect(0f, y0, w.toFloat(), y1, Paint().apply { shader = g })
+            }
+            band(true, top, look.reach)
+            band(false, bottom, look.reach * 0.8f)
+        }
 
         val vig = if (sp.get(fx.vigOn)) sp.get(fx.vigAmt) else 0f
         if (vig > 0.01f) {

@@ -128,8 +128,18 @@ object K {
     val DROPLETS = FloatKey("droplets", 0.7f)
     val DROP_SIZE = FloatKey("drop_size", 1f)
     val FOG = FloatKey("fog", 0.3f)
-    /** Frosted glass over the wallpaper (independent of the rain). */
+    // --- default look (Look tab); pictures can have their own ---
     val FROST = FloatKey("frost", 0f)
+    val FROST_AREA = StrKey("frost_area", "all")
+    val FROST_STRIP = FloatKey("frost_strip", 0.26f)
+    val SHADE_TOP = FloatKey("shade_top", 0.45f)
+    val SHADE_BOTTOM = FloatKey("shade_bottom", 0f)
+    val SHADE_REACH = FloatKey("shade_reach", 0.3f)
+    val SHADE_AUTO = BoolKey("shade_auto", true)
+    val POP = FloatKey("pop", 0f)
+    val DEPTH = FloatKey("depth", 0f)
+    val DRIFT = BoolKey("drift", false)
+    val SPECKS = FloatKey("specks", 0f)
     val REFRACTION = FloatKey("refraction", 0.6f)
     val TRAILS = FloatKey("trails", 0.8f)
     val SPEED = FloatKey("speed", 1f)
@@ -173,7 +183,12 @@ object K {
     val RAIN_KEYS = setOf(
         RAIN_ON.name, RAIN_AMOUNT.name, DROPLETS.name, DROP_SIZE.name, FOG.name, REFRACTION.name,
         TRAILS.name, SPEED.name, IMPACTS.name, FALLING.name, WX_SYNC.name, WX_LEVEL.name, WX_DRY.name, FPS.name, SAVER.name,
-        FROST.name,
+    )
+
+    /** The default look's settings (applied in the shader, no re-decode). */
+    val LOOK_KEYS = setOf(
+        FROST.name, FROST_AREA.name, FROST_STRIP.name, SHADE_TOP.name, SHADE_BOTTOM.name, SHADE_REACH.name,
+        SHADE_AUTO.name, POP.name, DEPTH.name, DRIFT.name, SPECKS.name,
     )
 
     /** Settings that are applied in the shader without decoding the image again. */

@@ -621,7 +621,13 @@ private class CropModel(private val sp: SharedPreferences, private val img: Wall
 }
 
 @Composable
-fun CropScreen(albumId: String, imageId: String, startScreen: Screen, pop: () -> Unit) {
+fun CropScreen(
+    albumId: String,
+    imageId: String,
+    startScreen: Screen,
+    pop: () -> Unit,
+    openLook: (() -> Unit)? = null,
+) {
     val ctx = LocalContext.current
     val sp = remember { Prefs.sp(ctx) }
     val albums by Library.albums.collectAsState()
@@ -912,6 +918,12 @@ fun CropScreen(albumId: String, imageId: String, startScreen: Screen, pop: () ->
                     }
                 },
                 actions = {
+                    if (!fullPreview && openLook != null) {
+                        TextButton(onClick = {
+                            if (model.dirty) store()   // keep framing edits before leaving for the Look screen
+                            openLook()
+                        }) { Text("Look") }
+                    }
                     if (!fullPreview) TextButton(onClick = { model.reset() }) { Text("Reset") }
                     IconButton(onClick = { fullPreview = !fullPreview }) {
                         Icon(

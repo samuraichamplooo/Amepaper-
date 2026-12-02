@@ -32,6 +32,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -126,19 +127,6 @@ fun RainTab() {
             }
         }
 
-        SectionLabel("Frosted glass")
-        GroupCard {
-            Spacer(Modifier.height(8.dp))
-            SliderPref("Frost", pref(K.FROST))
-            Text(
-                "Turns the glass frosted and blurry. Works with or without rain; raindrops and their trails " +
-                    "stay clear, like water on real frosted glass.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
-            )
-        }
-
         SectionLabel("Customization")
         GroupCard {
             Spacer(Modifier.height(8.dp))
@@ -199,7 +187,11 @@ private fun applyPreset(ctx: Context, p: Preset) {
 }
 
 @Composable
-private fun PreviewCard() {
+private fun PreviewCard() = LivePreviewCard("Live preview · home screen")
+
+/** The live wallpaper renderer in a card. [pinned] shows that picture instead of the current one. */
+@Composable
+fun LivePreviewCard(title: String, pinned: String? = null) {
     val conf = LocalConfiguration.current
     val aspect = (conf.screenWidthDp.toFloat() / conf.screenHeightDp.coerceAtLeast(1)).coerceIn(0.35f, 1.2f)
     val height = 380.dp
@@ -210,13 +202,13 @@ private fun PreviewCard() {
     ) {
         Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                "Live preview · home screen",
+                title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
             )
             Box(Modifier.size(height * aspect, height).clip(RoundedCornerShape(18.dp))) {
-                RainPreview(Modifier.fillMaxSize())
+                RainPreview(Modifier.fillMaxSize(), pinned)
             }
         }
     }
@@ -265,10 +257,11 @@ private class PreviewHolder(ctx: Context) {
 }
 
 @Composable
-private fun RainPreview(modifier: Modifier) {
+private fun RainPreview(modifier: Modifier, pinned: String? = null) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val holder = remember { PreviewHolder(ctx) }
+    LaunchedEffect(pinned) { holder.controller.pinned = pinned }
     AndroidView(factory = { holder.view }, modifier = modifier)
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e ->

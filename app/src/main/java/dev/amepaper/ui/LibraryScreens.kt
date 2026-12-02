@@ -284,6 +284,9 @@ fun AlbumScreen(albumId: String, push: (Route) -> Unit, pop: () -> Unit) {
                     MenuItem("Zoom & crop") {
                         menuFor = null; push(Route.CropRoute(albumId, img.id))
                     }
+                    MenuItem("Look (rain, shade, pop…)") {
+                        menuFor = null; push(Route.LookRoute(albumId, img.id))
+                    }
                     MenuItem("Remove from album") {
                         Library.removeImage(albumId, img.id); menuFor = null
                     }
