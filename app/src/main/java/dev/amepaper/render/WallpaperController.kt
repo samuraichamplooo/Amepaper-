@@ -321,7 +321,10 @@ class WallpaperController(
             renderer.updateFx(Screen.HOME, home, sh)
             renderer.updateFx(Screen.LOCK, lock, false)
         })
+        val cur = if (screen == Screen.HOME) home else lock
+        ambientOnScreen = cur[12] > 0.5f || cur[13] > 0.001f
         requestRender()
+        kick()   // drift or specks may have just been turned on
     }
 
     /** Make sure the current screen shows the right image; preload the other screen. */
