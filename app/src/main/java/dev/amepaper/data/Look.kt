@@ -22,17 +22,33 @@ data class Look(
     val depth: Float = 0f,
     val drift: Boolean = false,
     val specks: Float = 0f,
+    /** "off", "sakura" (cherry blossoms) or "leaves" (autumn leaves). */
+    val petals: String = "off",
+    val petalAmt: Float = 0.5f,
+    val fireflies: Float = 0f,
+    /** Warmer around sunset, cooler and dimmer at night. */
+    val dayTint: Boolean = false,
+    val parallax: Float = 0f,
+    /** "none", "warm", "teal", "noir" or "faded". */
+    val grade: String = "none",
+    val grain: Float = 0f,
+    val leaks: Float = 0f,
 ) {
     /** Something moves even without rain (frames must keep coming). */
-    val moving: Boolean get() = drift || specks > 0.001f
+    val moving: Boolean
+        get() = drift || specks > 0.001f || (petals != "off" && petalAmt > 0.001f) || fireflies > 0.001f || leaks > 0.001f
 
     fun toJson(): JSONObject = JSONObject()
         .put("rain", rain).put("frost", frost.toDouble()).put("area", frostArea).put("strip", strip.toDouble())
         .put("st", shadeTop.toDouble()).put("sb", shadeBottom.toDouble()).put("reach", reach.toDouble())
         .put("auto", autoShade).put("pop", pop.toDouble()).put("depth", depth.toDouble())
         .put("drift", drift).put("specks", specks.toDouble())
+        .put("petals", petals).put("pa", petalAmt.toDouble()).put("ff", fireflies.toDouble()).put("day", dayTint)
+        .put("par", parallax.toDouble()).put("grade", grade).put("grain", grain.toDouble()).put("leaks", leaks.toDouble())
 
     companion object {
+        val GRADES = listOf("none", "warm", "teal", "noir", "faded")
+
         fun from(o: JSONObject): Look = Look(
             rain = o.optBoolean("rain", true),
             frost = o.optDouble("frost", 0.0).toFloat(),
@@ -46,6 +62,14 @@ data class Look(
             depth = o.optDouble("depth", 0.0).toFloat(),
             drift = o.optBoolean("drift", false),
             specks = o.optDouble("specks", 0.0).toFloat(),
+            petals = o.optString("petals", "off"),
+            petalAmt = o.optDouble("pa", 0.5).toFloat(),
+            fireflies = o.optDouble("ff", 0.0).toFloat(),
+            dayTint = o.optBoolean("day", false),
+            parallax = o.optDouble("par", 0.0).toFloat(),
+            grade = o.optString("grade", "none"),
+            grain = o.optDouble("grain", 0.0).toFloat(),
+            leaks = o.optDouble("leaks", 0.0).toFloat(),
         )
 
         /** The default look (Look tab). */
@@ -62,6 +86,14 @@ data class Look(
             depth = sp.get(K.DEPTH),
             drift = sp.get(K.DRIFT),
             specks = sp.get(K.SPECKS),
+            petals = sp.get(K.PETALS),
+            petalAmt = sp.get(K.PETAL_AMT),
+            fireflies = sp.get(K.FIREFLIES),
+            dayTint = sp.get(K.DAY_TINT),
+            parallax = sp.get(K.PARALLAX),
+            grade = sp.get(K.GRADE),
+            grain = sp.get(K.GRAIN),
+            leaks = sp.get(K.LEAKS),
         )
 
         fun saveDefaults(sp: SharedPreferences, l: Look) {
@@ -72,6 +104,10 @@ data class Look(
                 .putBoolean(K.SHADE_AUTO.name, l.autoShade).putFloat(K.POP.name, l.pop)
                 .putFloat(K.DEPTH.name, l.depth).putBoolean(K.DRIFT.name, l.drift)
                 .putFloat(K.SPECKS.name, l.specks)
+                .putString(K.PETALS.name, l.petals).putFloat(K.PETAL_AMT.name, l.petalAmt)
+                .putFloat(K.FIREFLIES.name, l.fireflies).putBoolean(K.DAY_TINT.name, l.dayTint)
+                .putFloat(K.PARALLAX.name, l.parallax).putString(K.GRADE.name, l.grade)
+                .putFloat(K.GRAIN.name, l.grain).putFloat(K.LEAKS.name, l.leaks)
                 .apply()
         }
 

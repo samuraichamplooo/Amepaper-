@@ -32,7 +32,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         var fog = 0
         var texGen = -1
         var dirty = false
-        /** 16 floats: fx (bright, vignette, gray, rain), look, shade, motion — see the shader's uniforms. */
+        /** 24 floats: fx (bright, vignette, gray, rain), look, shade, motion, film, ambient — see the shader's uniforms. */
         var fx = defaultFx()
         var scroll = false
         val rect = floatArrayOf(0f, 0f, 1f, 1f)
@@ -54,10 +54,28 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     /** Real time (not sped up), for the slow drift and the light specks. */
     private var clock = 0.0
 
-    /** A visible picture has drift or light specks, so frames must keep coming (read on the main thread). */
+    /** A visible picture has something moving (drift, specks, petals...), so frames must keep coming. */
     @Volatile
     var ambient = false
         private set
+
+    /** Where the phone's tilt is heading (-1..1); smoothed here every frame. Set from the sensor. */
+    @Volatile
+    var tiltX = 0f
+
+    @Volatile
+    var tiltY = 0f
+    private var tx = 0f
+    private var ty = 0f
+
+    /** The picture is still catching up with the tilt (frames must keep coming). */
+    @Volatile
+    var tiltMoving = false
+        private set
+
+    /** Time-of-day tint: r, g, b multipliers and saturation. */
+    @Volatile
+    var day = floatArrayOf(1f, 1f, 1f, 1f)
 
     /** True while a cross-fade is running (read from the main thread). */
     @Volatile
@@ -244,8 +262,18 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
             ((clock * 0.05 * 0.61) % tau).toFloat(),
             ((clock * 0.05 * 0.47) % tau).toFloat(),
         )
+        GLES30.glUniform2f(u("uSwayPh"), ((clock * 1.0) % tau).toFloat(), ((clock * 0.73) % tau).toFloat())
+        GLES30.glUniform2f(u("uPetalPh"), ((clock * 0.35) % 4096.0).toFloat(), ((clock * 0.25) % 4096.0).toFloat())
+        val k = 1f - kotlin.math.exp(-dt * 7f)
+        tx += (tiltX - tx) * k
+        ty += (tiltY - ty) * k
+        tiltMoving = abs(tiltX - tx) > 0.002f || abs(tiltY - ty) > 0.002f
+        GLES30.glUniform2f(u("uTilt"), tx, ty)
+        val d = day
+        GLES30.glUniform4f(u("uDay"), d[0], d[1], d[2], d[3])
         ambient = layers.withIndex().any { (i, l) ->
-            l.prepared != null && 1f - abs(mix - i) > 0.001f && (l.fx[12] > 0.5f || l.fx[13] > 0.001f)
+            l.prepared != null && 1f - abs(mix - i) > 0.001f &&
+                (l.fx[12] > 0.5f || l.fx[13] > 0.001f || l.fx[18] > 0.001f || l.fx[20] > 0.001f || l.fx[22] > 0.001f)
         }
 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
@@ -270,6 +298,8 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform4f(u("uLook$s"), l.fx[4], l.fx[5], l.fx[6], l.fx[7])
         GLES30.glUniform4f(u("uShade$s"), l.fx[8], l.fx[9], l.fx[10], l.fx[11])
         GLES30.glUniform4f(u("uMove$s"), l.fx[12], l.fx[13], l.fx[14], l.fx[15])
+        GLES30.glUniform4f(u("uFilm$s"), l.fx[16], l.fx[17], l.fx[18], l.fx[19])
+        GLES30.glUniform4f(u("uAmb$s"), l.fx[20], l.fx[21], l.fx[22], l.fx[23])
     }
 
     /** Where the image sits on screen, in 0..1 screen coordinates (top-left origin). */
@@ -383,9 +413,9 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     companion object {
         private const val TAG = "AmeRenderer"
         private val UNIFORMS = listOf(
-            "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA", "uLookA", "uShadeA", "uMoveA",
-            "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB", "uLookB", "uShadeB", "uMoveB",
-            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uClock", "uDriftPh",
+            "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA", "uLookA", "uShadeA", "uMoveA", "uFilmA", "uAmbA",
+            "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB", "uLookB", "uShadeB", "uMoveB", "uFilmB", "uAmbB",
+            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uClock", "uDriftPh", "uSwayPh", "uPetalPh", "uTilt", "uDay",
         )
 
         /** No effects: full brightness, rain visible, whole-screen frost off, shade off. */
@@ -394,6 +424,8 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
             0f, 1f, 0f, 0f,
             0f, 0f, 0.3f, 0f,
             0f, 0f, 0.3f, 0f,
+            0f, 0f, 0f, 0f,
+            0f, 0f, 0f, 0f,
         )
     }
 }

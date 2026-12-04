@@ -164,7 +164,7 @@ object StaticWall {
             if (sp.get(fx.brightOn)) sp.get(fx.brightAmt) else 1f,
             if (sp.get(fx.vigOn)) sp.get(fx.vigAmt) else 0f,
             if (sp.get(fx.grayOn)) sp.get(fx.grayAmt) else 0f,
-            Look.of(sp, img).let { "${it.pop}/${it.shadeTop}/${it.shadeBottom}/${it.reach}/${it.autoShade}" },
+            Look.of(sp, img).let { "${it.pop}/${it.shadeTop}/${it.shadeBottom}/${it.reach}/${it.autoShade}/${it.grade}" },
         ).joinToString("|")
     }
 
@@ -207,6 +207,7 @@ object StaticWall {
             val o = 128f * (1f - k)
             cm.postConcat(ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, o, 0f, k, 0f, 0f, o, 0f, 0f, k, 0f, o, 0f, 0f, 0f, 1f, 0f)))
         }
+        gradeMatrix(look.grade)?.let { cm.postConcat(it) }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = ColorMatrixColorFilter(cm)
         }
@@ -245,6 +246,21 @@ object StaticWall {
         }
         return out
     }
+}
+
+/** Close matches of the live wallpaper's film grades, for still pictures. */
+private fun gradeMatrix(grade: String): ColorMatrix? = when (grade) {
+    "warm" -> ColorMatrix(floatArrayOf(1.07f, 0f, 0f, 0f, 6f, 0f, 1f, 0f, 0f, 3f, 0f, 0f, 0.88f, 0f, 0f, 0f, 0f, 0f, 1f, 0f))
+    "teal" -> ColorMatrix().apply { setSaturation(1.12f) }.also {
+        it.postConcat(ColorMatrix(floatArrayOf(1.04f, 0f, 0f, 0f, -6f, 0f, 1.01f, 0f, 0f, 5f, 0f, 0f, 0.95f, 0f, 12f, 0f, 0f, 0f, 1f, 0f)))
+    }
+    "noir" -> ColorMatrix().apply { setSaturation(0f) }.also {
+        it.postConcat(ColorMatrix(floatArrayOf(1.3f, 0f, 0f, 0f, -38f, 0f, 1.29f, 0f, 0f, -38f, 0f, 0f, 1.26f, 0f, -38f, 0f, 0f, 0f, 1f, 0f)))
+    }
+    "faded" -> ColorMatrix().apply { setSaturation(0.75f) }.also {
+        it.postConcat(ColorMatrix(floatArrayOf(0.86f, 0f, 0f, 0f, 23f, 0f, 0.86f, 0f, 0f, 22f, 0f, 0f, 0.86f, 0f, 18f, 0f, 0f, 0f, 1f, 0f)))
+    }
+    else -> null
 }
 
 /** Runs static mode's changer and sets the wallpaper when needed. */

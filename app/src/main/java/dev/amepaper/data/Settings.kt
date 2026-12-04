@@ -140,6 +140,14 @@ object K {
     val DEPTH = FloatKey("depth", 0f)
     val DRIFT = BoolKey("drift", false)
     val SPECKS = FloatKey("specks", 0f)
+    val PETALS = StrKey("petals", "off")
+    val PETAL_AMT = FloatKey("petal_amt", 0.5f)
+    val FIREFLIES = FloatKey("fireflies", 0f)
+    val DAY_TINT = BoolKey("day_tint", false)
+    val PARALLAX = FloatKey("parallax", 0f)
+    val GRADE = StrKey("grade", "none")
+    val GRAIN = FloatKey("grain", 0f)
+    val LEAKS = FloatKey("leaks", 0f)
     val REFRACTION = FloatKey("refraction", 0.6f)
     val TRAILS = FloatKey("trails", 0.8f)
     val SPEED = FloatKey("speed", 1f)
@@ -189,6 +197,7 @@ object K {
     val LOOK_KEYS = setOf(
         FROST.name, FROST_AREA.name, FROST_STRIP.name, SHADE_TOP.name, SHADE_BOTTOM.name, SHADE_REACH.name,
         SHADE_AUTO.name, POP.name, DEPTH.name, DRIFT.name, SPECKS.name,
+        PETALS.name, PETAL_AMT.name, FIREFLIES.name, DAY_TINT.name, PARALLAX.name, GRADE.name, GRAIN.name, LEAKS.name,
     )
 
     /** Settings that are applied in the shader without decoding the image again. */

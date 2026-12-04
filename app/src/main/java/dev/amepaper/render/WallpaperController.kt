@@ -2,6 +2,12 @@ package dev.amepaper.render
 
 import android.app.WallpaperColors
 import android.content.Context
+import kotlin.math.abs
+import android.view.Surface
+import android.hardware.SensorManager
+import android.hardware.SensorEventListener
+import android.hardware.SensorEvent
+import android.hardware.Sensor
 import android.graphics.Bitmap
 import android.os.Build
 import android.content.SharedPreferences
@@ -96,6 +102,7 @@ class WallpaperController(
                 return
             }
             val anim = renderer.params.animated || renderer.fading || renderer.ambient || ambientOnScreen ||
+                renderer.tiltMoving ||
                 System.currentTimeMillis() < fadeUntil
             if (frameTimeNanos - fpsCheckedAt > 2_000_000_000L) {
                 fpsCached = targetFps()
@@ -122,6 +129,7 @@ class WallpaperController(
         override fun run() {
             if (released || !visible) return
             Changer.tick(app, System.currentTimeMillis())
+            updateDayTint()
             main.postDelayed(this, 30_000L)
         }
     }
@@ -174,6 +182,8 @@ class WallpaperController(
     fun setVisible(v: Boolean) {
         if (released) return
         visible = v
+        updateTilt()
+        if (v) updateDayTint()
         main.removeCallbacks(tickRunnable)
         if (v) {
             if (!preview) {
@@ -203,6 +213,7 @@ class WallpaperController(
         scope.cancel()
         Choreographer.getInstance().removeFrameCallback(frame)
         main.removeCallbacks(tickRunnable)
+        runCatching { sensors?.unregisterListener(tiltListener) }
         io.shutdownNow()
     }
 
@@ -285,7 +296,130 @@ class WallpaperController(
             look.frost, stripTop, stripBottom, look.pop,
             shadeTop, shadeBottom, look.reach, look.depth,
             if (look.drift) 1f else 0f, look.specks, seed, 0f,
+            Look.GRADES.indexOf(look.grade).coerceAtLeast(0).toFloat(), look.grain, look.leaks, if (look.dayTint) 1f else 0f,
+            if (look.petals == "off") 0f else look.petalAmt, if (look.petals == "leaves") 1f else 0f, look.fireflies, look.parallax,
         )
+    }
+
+    private fun moving(fx: FloatArray): Boolean =
+        fx[12] > 0.5f || fx[13] > 0.001f || fx[18] > 0.001f || fx[20] > 0.001f || fx[22] > 0.001f
+
+    // ---------------------------------------------------------------- tilt parallax
+
+    private val sensors = app.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private var tiltWanted = false
+    private var tiltOn = false
+    private val base = FloatArray(3)
+    private var baseSet = false
+    private var lastKickX = 0f
+    private var lastKickY = 0f
+
+    private val tiltListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val gx = e.values[0]
+            val gy = e.values[1]
+            val gz = e.values[2]
+            val n = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
+            if (n < 1f) return
+            val x = gx / n
+            val y = gy / n
+            val z = gz / n
+            // the way the phone is held slowly becomes "straight", so only movements shift the picture
+            if (!baseSet) {
+                base[0] = x; base[1] = y; base[2] = z
+                baseSet = true
+            }
+            base[0] += (x - base[0]) * 0.012f
+            base[1] += (y - base[1]) * 0.012f
+            base[2] += (z - base[2]) * 0.012f
+            var dx = (x - base[0]) * 4f
+            var dy = (y - base[1]) * 4f
+            // match the screen's rotation
+            when (displayRotation()) {
+                Surface.ROTATION_90 -> { val t = dx; dx = -dy; dy = t }
+                Surface.ROTATION_180 -> { dx = -dx; dy = -dy }
+                Surface.ROTATION_270 -> { val t = dx; dx = dy; dy = -t }
+            }
+            val tx = (-dx).coerceIn(-1f, 1f)
+            val ty = dy.coerceIn(-1f, 1f)
+            renderer.tiltX = tx
+            renderer.tiltY = ty
+            if (abs(tx - lastKickX) > 0.01f || abs(ty - lastKickY) > 0.01f) {
+                lastKickX = tx
+                lastKickY = ty
+                kick()
+            }
+        }
+
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    }
+
+    private fun displayRotation(): Int = try {
+        (app.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+    } catch (_: Throwable) {
+        Surface.ROTATION_0
+    }
+
+    /** The gravity sensor runs only while the wallpaper is visible and a picture uses tilt. */
+    private fun updateTilt(wanted: Boolean = tiltWanted) {
+        tiltWanted = wanted
+        val on = wanted && visible && !released
+        if (on == tiltOn) return
+        val sm = sensors ?: return
+        if (on) {
+            val s = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            baseSet = false
+            sm.registerListener(tiltListener, s, SensorManager.SENSOR_DELAY_GAME, main)
+        } else {
+            sm.unregisterListener(tiltListener)
+            renderer.tiltX = 0f
+            renderer.tiltY = 0f
+        }
+        tiltOn = on
+    }
+
+    // ---------------------------------------------------------------- time of day
+
+    /** Warm around sunset, cool and dim at night; from the sun's height where you are (or the clock). */
+    private fun updateDayTint() {
+        val elev = sunElevation()
+        fun lerp(a: FloatArray, b: FloatArray, t: Float) = FloatArray(4) { a[it] + (b[it] - a[it]) * t.coerceIn(0f, 1f) }
+        val day = floatArrayOf(1f, 1f, 1f, 1f)
+        val golden = floatArrayOf(1.08f, 0.95f, 0.8f, 1.05f)
+        val blue = floatArrayOf(0.8f, 0.8f, 0.95f, 0.85f)
+        val night = floatArrayOf(0.62f, 0.66f, 0.82f, 0.72f)
+        val t = when {
+            elev >= 12f -> day
+            elev >= 2f -> lerp(golden, day, (elev - 2f) / 10f)
+            elev >= 0f -> golden
+            elev >= -6f -> lerp(golden, blue, -elev / 6f)
+            else -> lerp(blue, night, (-elev - 6f) / 6f)
+        }
+        val old = renderer.day
+        if ((0..3).any { abs(old[it] - t[it]) > 0.002f }) {
+            renderer.day = t
+            requestRender()
+        }
+    }
+
+    private fun sunElevation(): Float {
+        val lat = sp.get(K.WX_LAT)
+        val lon = sp.get(K.WX_LON)
+        val cal = java.util.Calendar.getInstance()
+        if (lat.isNaN() || lon.isNaN()) {
+            // no location: follow the clock (sunrise around 6, sunset around 18)
+            val h = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f
+            return 50f * kotlin.math.sin(((h - 6f) / 24f) * 2f * Math.PI.toFloat())
+        }
+        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        val n = utc.get(java.util.Calendar.DAY_OF_YEAR)
+        val hours = utc.get(java.util.Calendar.HOUR_OF_DAY) + utc.get(java.util.Calendar.MINUTE) / 60.0
+        val decl = Math.toRadians(23.44 * kotlin.math.sin(2 * Math.PI * (284 + n) / 365.0))
+        val ha = Math.toRadians(15.0 * (hours + lon / 15.0 - 12.0))
+        val la = Math.toRadians(lat.toDouble())
+        val sinE = kotlin.math.sin(la) * kotlin.math.sin(decl) + kotlin.math.cos(la) * kotlin.math.cos(decl) * kotlin.math.cos(ha)
+        return Math.toDegrees(kotlin.math.asin(sinE.coerceIn(-1.0, 1.0))).toFloat()
     }
 
     private fun smooth(e0: Float, e1: Float, x: Float): Float {
@@ -322,9 +456,10 @@ class WallpaperController(
             renderer.updateFx(Screen.LOCK, lock, false)
         })
         val cur = if (screen == Screen.HOME) home else lock
-        ambientOnScreen = cur[12] > 0.5f || cur[13] > 0.001f
+        ambientOnScreen = moving(cur)
+        updateTilt(home[23] > 0.001f || lock[23] > 0.001f)
         requestRender()
-        kick()   // drift or specks may have just been turned on
+        kick()   // something moving may have just been turned on
     }
 
     /** Make sure the current screen shows the right image; preload the other screen. */
@@ -347,7 +482,7 @@ class WallpaperController(
         shownKey = p.key
         writeStatus(describe(p.screen, null))
         val fx = fxFor(p.screen)
-        if (p.screen == screen) ambientOnScreen = fx[12] > 0.5f || fx[13] > 0.001f
+        if (p.screen == screen) ambientOnScreen = moving(fx)
         val scroll = scrollFor(p.screen)
         val doFade = fade && visible
         if (doFade) fadeUntil = System.currentTimeMillis() + durationMs.toLong() + 150L
