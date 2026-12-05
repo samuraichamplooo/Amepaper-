@@ -93,6 +93,7 @@ object StaticWall {
     fun apply(ctx: Context, force: Boolean): Boolean {
         val app = ctx.applicationContext
         Library.init(app)
+        PaletteSync.init(app)
         val sp = Prefs.sp(app)
         if (!enabled(sp)) return false
         val wm = WallpaperManager.getInstance(app)

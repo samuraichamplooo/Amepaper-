@@ -18,6 +18,7 @@ import dev.amepaper.weather.Weather
 import android.content.SharedPreferences
 import dev.amepaper.data.K
 import dev.amepaper.data.Prefs
+import dev.amepaper.wallpaper.PaletteSync
 import dev.amepaper.wallpaper.StaticWall
 
 class MainActivity : ComponentActivity() {
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Library.init(this)
         Weather.schedule(this)
+        PaletteSync.init(this)
         recordScreen()
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(staticSync)
         setContent {

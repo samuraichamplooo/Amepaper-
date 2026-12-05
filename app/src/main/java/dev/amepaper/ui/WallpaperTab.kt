@@ -172,6 +172,7 @@ fun WallpaperTab(push: (Route) -> Unit) {
             if (owner != null) push(Route.CropRoute(owner.id, img.id, screen))
         }
         if (!staticAll) EngineStatus()
+        PaletteCard()
         StaticModeCard(staticMode)
 
         Spacer(Modifier.height(16.dp))
@@ -304,8 +305,8 @@ fun lockScreenSource(ctx: Context): String? = try {
 }
 
 /**
- * Static mode for One UI's Color palette: One UI only builds palettes from regular wallpapers,
- * so this sets pictures as regular ones: the lock screen only (rain stays on home), or both.
+ * Static mode: pictures set as regular still wallpapers, on the lock screen only (rain stays on
+ * home) or both. One UI ignores app-set wallpapers for Color palette; [PaletteCard] handles that.
  */
 @Composable
 private fun StaticModeCard(on: PrefHandle<Boolean>) {
@@ -315,12 +316,13 @@ private fun StaticModeCard(on: PrefHandle<Boolean>) {
     var choice by remember { mutableStateOf(true) }
     GroupCard(Modifier.padding(top = 10.dp)) {
         SwitchRow(
-            "Static mode · Color palette",
+            "Static mode",
             when {
-                !on.value -> "Sets a picture as a regular wallpaper so One UI's Color palette can match it."
-                lockOnly.value -> "On: rain on the home screen, a regular picture on the lock screen. In Color palette, " +
-                    "pick the palette made from your lock screen."
-                else -> "On: both screens show regular pictures, so Color palette follows them. Rain is off."
+                !on.value -> "Sets your pictures as regular still wallpapers, without the rain. Not needed for " +
+                    "Color palette: use Match Color palette above."
+                lockOnly.value -> "On: rain on the home screen, a still picture on the lock screen."
+                else -> "On: both screens show still pictures. Rain is off. Match Color palette above works " +
+                    "with the rain too, if you'd like it back."
             },
             on.value,
         ) { want ->
@@ -351,20 +353,20 @@ private fun StaticModeCard(on: PrefHandle<Boolean>) {
             text = {
                 Column {
                     Text(
-                        "One UI only makes Color palettes from regular (still) wallpapers. Where should Amepaper put one?",
+"Sets your pictures as regular still wallpapers. (One UI still won't update Color palette by itself; " +
+                            "Match Color palette does that, rain or not.) Where should they go?",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(Modifier.height(8.dp))
-                    ChoiceRow(choice, "Lock screen only", "Keeps the rain on your home screen. Pick the lock screen's palette.") {
+                    ChoiceRow(choice, "Lock screen only", "Keeps the rain on your home screen.") {
                         choice = true
                     }
-                    ChoiceRow(!choice, "Home and lock screens", "Every palette follows your pictures, but no rain at all.") {
+                    ChoiceRow(!choice, "Home and lock screens", "Still pictures everywhere, no rain at all.") {
                         choice = false
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Your framing and effects are kept and pictures keep rotating. Afterwards: Settings → Wallpaper and " +
-                            "style → Color palette.",
+                        "Your framing and effects are kept and pictures keep rotating.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

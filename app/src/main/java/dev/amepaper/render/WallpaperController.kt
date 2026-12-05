@@ -136,6 +136,7 @@ class WallpaperController(
 
     init {
         Library.init(app)
+        dev.amepaper.wallpaper.PaletteSync.init(app)
         sp.registerOnSharedPreferenceChangeListener(this)
         renderer.params = RainParams.read(sp)
         scope.launch {

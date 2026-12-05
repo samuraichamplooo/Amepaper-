@@ -90,6 +90,10 @@ object K {
     /** Static picture on the lock screen only; the rain stays on the home screen. */
     val STATIC_LOCK_ONLY = BoolKey("static_lock_only", true)
     val STATIC_LOCK_ID = IntKey("static_lock_id", -1)
+    /** Recolour the phone from the home picture through ColorBlendr (One UI won't do it for apps). */
+    val PALETTE_SYNC = BoolKey("palette_sync", false)
+    val PALETTE_SIG = StrKey("palette_sig", "")
+    val PALETTE_SEED = IntKey("palette_seed", 0)
     val INDIVIDUAL = BoolKey("individual", false)
     val INTERVAL = IntKey("interval", 1440)
     val INTERVAL_HOME = IntKey("interval_home", 1440)
