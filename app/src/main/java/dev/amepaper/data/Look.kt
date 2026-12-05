@@ -31,10 +31,15 @@ data class Look(
     val parallax: Float = 0f,
     /** Subtle cinematic film grain. */
     val grain: Float = 0f,
+    val mist: Float = 0f,
+    val stars: Boolean = false,
+    val dust: Float = 0f,
+    val breath: Float = 0f,
 ) {
     /** Something moves even without rain (frames must keep coming). */
     val moving: Boolean
-        get() = drift || specks > 0.001f || (petals == "sakura" && petalAmt > 0.001f) || fireflies > 0.001f
+        get() = drift || specks > 0.001f || (petals == "sakura" && petalAmt > 0.001f) || fireflies > 0.001f ||
+            mist > 0.001f || stars || dust > 0.001f || breath > 0.001f
 
     fun toJson(): JSONObject = JSONObject()
         .put("rain", rain).put("frost", frost.toDouble()).put("area", frostArea).put("strip", strip.toDouble())
@@ -43,6 +48,7 @@ data class Look(
         .put("drift", drift).put("specks", specks.toDouble())
         .put("petals", petals).put("pa", petalAmt.toDouble()).put("ff", fireflies.toDouble()).put("day", dayTint)
         .put("par", parallax.toDouble()).put("grain", grain.toDouble())
+        .put("mist", mist.toDouble()).put("stars", stars).put("dust", dust.toDouble()).put("breath", breath.toDouble())
 
     companion object {
         fun from(o: JSONObject): Look = Look(
@@ -64,6 +70,10 @@ data class Look(
             dayTint = o.optBoolean("day", false),
             parallax = o.optDouble("par", 0.0).toFloat(),
             grain = o.optDouble("grain", 0.0).toFloat(),
+            mist = o.optDouble("mist", 0.0).toFloat(),
+            stars = o.optBoolean("stars", false),
+            dust = o.optDouble("dust", 0.0).toFloat(),
+            breath = o.optDouble("breath", 0.0).toFloat(),
         )
 
         /** The default look (Look tab). */
@@ -86,6 +96,10 @@ data class Look(
             dayTint = sp.get(K.DAY_TINT),
             parallax = sp.get(K.PARALLAX),
             grain = sp.get(K.GRAIN),
+            mist = sp.get(K.MIST),
+            stars = sp.get(K.STARS),
+            dust = sp.get(K.DUST),
+            breath = sp.get(K.BREATH),
         )
 
         fun saveDefaults(sp: SharedPreferences, l: Look) {
@@ -99,6 +113,8 @@ data class Look(
                 .putString(K.PETALS.name, l.petals).putFloat(K.PETAL_AMT.name, l.petalAmt)
                 .putFloat(K.FIREFLIES.name, l.fireflies).putBoolean(K.DAY_TINT.name, l.dayTint)
                 .putFloat(K.PARALLAX.name, l.parallax).putFloat(K.GRAIN.name, l.grain)
+                .putFloat(K.MIST.name, l.mist).putBoolean(K.STARS.name, l.stars)
+                .putFloat(K.DUST.name, l.dust).putFloat(K.BREATH.name, l.breath)
                 .apply()
         }
 

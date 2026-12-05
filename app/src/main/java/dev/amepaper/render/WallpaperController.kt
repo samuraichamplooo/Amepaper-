@@ -298,13 +298,16 @@ class WallpaperController(
             if (look.drift) 1f else 0f, look.specks, seed, 0f,
             0f, look.grain, 0f, if (look.dayTint) 1f else 0f,
             if (look.petals == "sakura") look.petalAmt else 0f, 0f, look.fireflies, look.parallax,
+            look.mist, if (look.stars) 1f else 0f, look.dust, look.breath,
         )
     }
 
-    private fun moving(fx: FloatArray): Boolean = fx[12] > 0.5f || particles(fx)
+    private fun moving(fx: FloatArray): Boolean =
+        fx[12] > 0.5f || particles(fx) || fx[24] > 0.001f || fx[27] > 0.001f
 
-    /** Specks, petals or fireflies: these move visibly, so they get the full frame rate (smooth). */
-    private fun particles(fx: FloatArray): Boolean = fx[13] > 0.001f || fx[20] > 0.001f || fx[22] > 0.001f
+    /** Specks, petals, fireflies, shooting stars, dust: these move visibly, so they get the full frame rate. */
+    private fun particles(fx: FloatArray): Boolean =
+        fx[13] > 0.001f || fx[20] > 0.001f || fx[22] > 0.001f || fx[25] > 0.5f || fx[26] > 0.001f
 
     @Volatile
     private var particlesOnScreen = false

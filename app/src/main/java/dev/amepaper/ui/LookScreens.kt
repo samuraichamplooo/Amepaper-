@@ -223,6 +223,18 @@ fun LookControls(look: Look, showRain: Boolean, onChange: (Look) -> Unit) {
         LookSlider("Light specks", look.specks) { onChange(look.copy(specks = it)) }
         Hint("Soft and out of focus on purpose: they float by quietly instead of grabbing attention.")
         RowDivider()
+        Spacer(Modifier.height(8.dp))
+        LookSlider("Drifting mist", look.mist) { onChange(look.copy(mist = it)) }
+        LookSlider("Dust in light", look.dust) { onChange(look.copy(dust = it)) }
+        LookSlider("Breathing glow", look.breath) { onChange(look.copy(breath = it)) }
+        Hint("Mist rolls slowly along the bottom. Dust floats only through the bright parts. The glow brightens and dims like passing clouds.")
+        RowDivider()
+        SwitchRow(
+            "Shooting stars",
+            "Now and then, a streak across the dark parts of the sky",
+            look.stars,
+        ) { onChange(look.copy(stars = it)) }
+        RowDivider()
         SwitchRow(
             "Time of day",
             "Warmer around sunset, cooler and dimmer at night (uses your weather location if set)",

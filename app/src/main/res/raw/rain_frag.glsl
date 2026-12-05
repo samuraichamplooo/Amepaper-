@@ -19,6 +19,7 @@ uniform vec4 uShadeA;      // x widget shade top, y shade bottom, z reach, w dep
 uniform vec4 uMoveA;       // x drift on, y light specks, z per-picture seed
 uniform vec4 uFilmA;       // y cinematic grain, w time-of-day tint on
 uniform vec4 uAmbA;        // x cherry blossoms, z fireflies, w tilt parallax
+uniform vec4 uAtmoA;       // x drifting mist, y shooting stars on, z dust in light, w breathing glow
 
 uniform sampler2D uTexB;
 uniform sampler2D uMidB;
@@ -31,6 +32,7 @@ uniform vec4 uShadeB;
 uniform vec4 uMoveB;
 uniform vec4 uFilmB;
 uniform vec4 uAmbB;
+uniform vec4 uAtmoB;
 uniform float uMix;        // 0 = layer A, 1 = layer B
 
 uniform vec2 uRes;         // surface size, px
@@ -39,6 +41,7 @@ uniform vec3 uDriftPh;     // slow drift phases (wrapped on the CPU, seamless)
 uniform float uClock;      // real seconds, for the light specks
 uniform vec2 uSwayPh;      // faster phases for sway (wrapped on the CPU, seamless)
 uniform vec2 uSlowPh;      // slow phases for turning, firefly paths and glow (wrapped on the CPU, seamless)
+uniform vec2 uMistPh;      // mist / glow scroll, in noise cells (wrapped on the CPU, seamless)
 uniform vec2 uPetalPh;     // falling petals/leaves scroll, in cells (wrapped on the CPU, seamless)
 uniform vec2 uTilt;        // phone tilt, -1..1, smoothed
 uniform vec4 uDay;         // time-of-day tint: rgb multiplier, saturation
@@ -473,8 +476,97 @@ float filmGrain(vec2 s) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) - 0.5;
 }
 
+// Value noise that repeats every [period] cells along x, so scrolling it can wrap without a jump.
+float pnoise(vec2 p, float period) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float x0 = mod(i.x, period);
+    float x1 = mod(i.x + 1.0, period);
+    float a = h21(vec2(x0, i.y));
+    float b = h21(vec2(x1, i.y));
+    float c = h21(vec2(x0, i.y + 1.0));
+    float d = h21(vec2(x1, i.y + 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float pfbm(vec2 p, float period) {
+    return pnoise(p, period) * 0.55 + pnoise(p * 2.0, period * 2.0) * 0.3 + pnoise(p * 4.0, period * 4.0) * 0.15;
+}
+
+// Thin mist rolling slowly across the lower part of the picture.
+float mist(vec2 s) {
+    float aspect = uRes.x / uRes.y;
+    float x = s.x * aspect;
+    float a = pfbm(vec2(x * 2.2 + uMistPh.x, s.y * 3.0), 64.0);
+    float b = pfbm(vec2(x * 3.4 - uMistPh.y + 17.0, s.y * 4.5 + 5.0), 64.0);
+    float n = smoothstep(0.3, 0.72, a * 0.6 + b * 0.4);
+    return n * smoothstep(0.35, 0.95, s.y);                     // thicker towards the bottom
+}
+
+// Now and then a shooting star crosses the dark parts of the sky (about once every minute or two).
+vec3 shootingStar(vec2 s, float seed, vec3 scene) {
+    float period = 60.0;                                        // 3600 / 60: the clock wraps seamlessly
+    float k = floor(uClock / period);
+    float t = uClock - k * period;
+    float h1 = h21(vec2(k, seed * 13.0));
+    float h2 = h21(vec2(k + 7.1, seed + 2.0));
+    float h3 = h21(vec2(k * 1.3, 4.2 + seed));
+    if (h1 > 0.7) return vec3(0.0);                             // some minutes have none
+    float lt = t - h2 * (period - 2.0);
+    float dur = 0.9;
+    if (lt < 0.0 || lt > dur) return vec3(0.0);
+    float aspect = uRes.x / uRes.y;
+    vec2 b = vec2(s.x * aspect, s.y);
+    vec2 p0 = vec2((0.1 + 0.8 * h3) * aspect, 0.04 + 0.25 * h2);
+    float ang = mix(0.3, 0.65, h1 / 0.7);
+    vec2 dir = vec2((h3 > 0.5 ? -1.0 : 1.0) * cos(ang), sin(ang));
+    vec2 head = p0 + dir * 0.75 * lt;
+    float len = 0.16;
+    vec2 pa = b - (head - dir * len);
+    float along = clamp(dot(pa, dir) / len, 0.0, 1.0);
+    float d = length(pa - dir * len * along);
+    float w = 1.4 / uRes.y;
+    float br = (exp(-d * d / (w * w)) + exp(-d * d / (w * w * 18.0)) * 0.25) * along * along;
+    float fade = sin(3.14159 * lt / dur);
+    float dark = pow(1.0 - clamp(dot(scene, vec3(0.299, 0.587, 0.114)), 0.0, 1.0), 1.5);
+    return vec3(0.9, 0.95, 1.0) * br * fade * dark;
+}
+
+// Tiny motes floating through the brightest parts of the picture, like dust in sunbeams.
+vec3 dust(vec2 s, float amt, float seed, vec3 scene) {
+    float light = smoothstep(0.45, 0.9, dot(scene, vec3(0.299, 0.587, 0.114)));
+    if (light < 0.01) return vec3(0.0);
+    float aspect = uRes.x / uRes.y;
+    vec2 b = vec2(s.x * aspect, s.y);
+    float acc = 0.0;
+    for (int i = 0; i < 2; i++) {
+        float fi = float(i);
+        float S = mix(10.0, 16.0, fi);
+        vec2 q = b * S + fi * 0.37;
+        vec2 id = floor(q);
+        vec2 f = fract(q);
+        if (h21(id + seed * 9.0 + fi * 5.0) > amt * 0.7) continue;
+        vec2 h = h22(id + 2.3 + fi);
+        vec2 c = 0.5 + 0.32 * vec2(sin(uSlowPh.x + h.x * TAU), sin(uSlowPh.y + h.y * TAU))
+                     + 0.03 * vec2(sin(uSwayPh.x + h.y * 8.0), cos(uSwayPh.y + h.x * 6.0));
+        float d = length(f - c);
+        float r = 1.3 * S / uRes.y;
+        float tw = 0.5 + 0.5 * sin(3.0 * uSlowPh.x + h.x * 30.0);
+        acc += (exp(-d * d / (r * r)) + exp(-d * d / (r * r * 9.0)) * 0.25) * (0.35 + 0.65 * tw) * (1.0 - fi * 0.3);
+    }
+    return vec3(1.0, 0.97, 0.9) * acc * light * 0.55;
+}
+
+// Light that slowly swells and fades across the picture, like clouds passing the sun.
+float breath(vec2 s, float amt) {
+    float aspect = uRes.x / uRes.y;
+    float n = pfbm(vec2(s.x * aspect * 0.9 + uMistPh.y * 0.5, s.y * 0.9 + 3.0), 64.0);
+    return 1.0 + amt * (0.14 * (n - 0.5) + 0.035 * sin(uSlowPh.y));
+}
+
 vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec4 fx, vec4 look, vec4 shd, vec4 mv,
-           vec4 film, vec4 amb, vec2 s, Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
+           vec4 film, vec4 amb, vec4 atm, vec2 s, Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
     float vis = fx.w;
     vec2 si = drift(s, mv.x, mv.z);                       // where the picture is seen behind the glass
     if (amb.w > 0.001) {
@@ -517,6 +609,15 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
         base = base * (1.0 - pl.a * (1.0 - fr * 0.6)) + pl.rgb * (1.0 - fr * 0.6);
     }
     if (amb.z > 0.001) base += fireflies(s, amb.z, mv.z) * (1.0 - fr * 0.5);
+    if (atm.x > 0.001 || atm.y > 0.5 || atm.z > 0.001) {
+        vec3 scene = sampleImage(tex, mid, fog, rect, cover, spc, 0.5);
+        if (atm.y > 0.5) base += shootingStar(s, mv.z, scene) * (1.0 - fr * 0.7);
+        if (atm.z > 0.001) base += dust(s, atm.z, mv.z, scene) * (1.0 - fr * 0.6);
+        if (atm.x > 0.001) {
+            vec3 haze = mix(vec3(0.78, 0.8, 0.84), scene * 0.6 + 0.35, 0.5);
+            base = mix(base, haze, mist(s) * atm.x * 0.72);
+        }
+    }
     if (look.x > 0.001 && look.y < 0.999) {
         // a faint bright edge where a frosted strip meets clear glass
         float ey = look.y > 0.001 ? exp(-pow((s.y - look.y) * uRes.y / 2.0, 2.0)) : 0.0;
@@ -551,6 +652,7 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
         vec3 tint = mix(vec3(1.0, 0.93, 0.8), scene * 1.4 + 0.3, 0.45);
         base += specks(s, mv.y, mv.z, tint) * (1.0 - fr * 0.5);
     }
+    if (atm.w > 0.001) base *= breath(s, atm.w);
     // time of day: warmer around sunset, cooler and dimmer at night
     if (film.w > 0.5) {
         float l = dot(base, vec3(0.299, 0.587, 0.114));
@@ -626,12 +728,12 @@ void main() {
 
     vec3 col;
     if (uMix <= 0.001) {
-        col = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        col = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, uAtmoA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
     } else if (uMix >= 0.999) {
-        col = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        col = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, uAtmoB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
     } else {
-        vec3 a = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
-        vec3 c = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        vec3 a = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, uAtmoA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        vec3 c = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, uAtmoB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
         col = mix(a, c, smoothstep(0.0, 1.0, uMix));
     }
     fragColor = vec4(col, 1.0);
