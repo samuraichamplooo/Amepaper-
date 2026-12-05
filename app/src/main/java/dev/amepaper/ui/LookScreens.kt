@@ -209,21 +209,19 @@ fun LookControls(look: Look, showRain: Boolean, onChange: (Look) -> Unit) {
 
     SectionLabel("Ambient")
     GroupCard {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("off" to "Nothing falling", "sakura" to "Cherry blossoms", "leaves" to "Autumn leaves").forEach { (id, name) ->
-                FilterChip(selected = look.petals == id, onClick = { onChange(look.copy(petals = id)) }, label = { Text(name) })
-            }
-        }
-        if (look.petals != "off") {
+        SwitchRow(
+            "Cherry blossoms",
+            "Petals drifting down slowly behind the glass",
+            look.petals == "sakura",
+        ) { onChange(look.copy(petals = if (it) "sakura" else "off")) }
+        if (look.petals == "sakura") {
             LookSlider("How many", look.petalAmt) { onChange(look.copy(petalAmt = it)) }
         }
+        RowDivider()
+        Spacer(Modifier.height(8.dp))
         LookSlider("Fireflies", look.fireflies) { onChange(look.copy(fireflies = it)) }
+        LookSlider("Light specks", look.specks) { onChange(look.copy(specks = it)) }
+        Hint("Soft and out of focus on purpose: they float by quietly instead of grabbing attention.")
         RowDivider()
         SwitchRow(
             "Time of day",
@@ -232,43 +230,24 @@ fun LookControls(look: Look, showRain: Boolean, onChange: (Look) -> Unit) {
         ) { onChange(look.copy(dayTint = it)) }
     }
 
-    SectionLabel("Tilt parallax")
+    SectionLabel("Movement")
     GroupCard {
         Spacer(Modifier.height(8.dp))
-        LookSlider("Tilt", look.parallax) { onChange(look.copy(parallax = it)) }
-        Hint("The picture shifts a little behind the glass as you tilt the phone, so it feels 3D. Uses the motion sensor only while the wallpaper is on screen.")
-    }
-
-    SectionLabel("Film look")
-    GroupCard {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("none" to "None", "warm" to "Warm film", "teal" to "Teal & orange", "noir" to "Noir", "faded" to "Faded")
-                .forEach { (id, name) ->
-                    FilterChip(selected = look.grade == id, onClick = { onChange(look.copy(grade = id)) }, label = { Text(name) })
-                }
-        }
-        LookSlider("Grain", look.grain) { onChange(look.copy(grain = it)) }
-        LookSlider("Light leaks", look.leaks) { onChange(look.copy(leaks = it)) }
-        Hint("Light leaks drift slowly along the edges. Grain moves whenever something on the wallpaper is moving.")
-    }
-
-    SectionLabel("Motion")
-    GroupCard {
+        LookSlider("Tilt parallax", look.parallax) { onChange(look.copy(parallax = it)) }
+        Hint("The picture shifts a little behind the glass as you tilt the phone, so it feels 3D.")
+        RowDivider()
         SwitchRow(
             "Slow drift",
             "A very slow zoom and pan behind the glass",
             look.drift,
         ) { onChange(look.copy(drift = it)) }
-        RowDivider()
+    }
+
+    SectionLabel("Film")
+    GroupCard {
         Spacer(Modifier.height(8.dp))
-        LookSlider("Light specks", look.specks) { onChange(look.copy(specks = it)) }
-        Hint("Soft glowing specks that float up, tinted by the picture. Motion runs at a low frame rate when the rain is off.")
+        LookSlider("Cinematic grain", look.grain) { onChange(look.copy(grain = it)) }
+        Hint("Fine, soft grain like a film camera. Even at 100% it stays subtle.")
     }
 }
 

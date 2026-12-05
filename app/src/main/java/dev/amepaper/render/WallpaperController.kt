@@ -108,8 +108,8 @@ class WallpaperController(
                 fpsCached = targetFps()
                 fpsCheckedAt = frameTimeNanos
             }
-            // drift and specks are slow: without rain, 24 fps is plenty and saves battery
-            val fps = if (renderer.params.animated || renderer.fading) fpsCached else minOf(fpsCached, 24)
+            // particles get your full frame rate so they glide; a slow drift alone is fine at 30
+            val fps = if (renderer.params.animated || renderer.fading || particlesOnScreen) fpsCached else minOf(fpsCached, 30)
             val interval = 1_000_000_000L / fps
             // a little slack so e.g. 60 fps lands exactly on every other vsync of a 120 Hz screen
             if (frameTimeNanos - lastFrameNs >= interval - 2_000_000L || !anim) {
@@ -296,13 +296,18 @@ class WallpaperController(
             look.frost, stripTop, stripBottom, look.pop,
             shadeTop, shadeBottom, look.reach, look.depth,
             if (look.drift) 1f else 0f, look.specks, seed, 0f,
-            Look.GRADES.indexOf(look.grade).coerceAtLeast(0).toFloat(), look.grain, look.leaks, if (look.dayTint) 1f else 0f,
-            if (look.petals == "off") 0f else look.petalAmt, if (look.petals == "leaves") 1f else 0f, look.fireflies, look.parallax,
+            0f, look.grain, 0f, if (look.dayTint) 1f else 0f,
+            if (look.petals == "sakura") look.petalAmt else 0f, 0f, look.fireflies, look.parallax,
         )
     }
 
-    private fun moving(fx: FloatArray): Boolean =
-        fx[12] > 0.5f || fx[13] > 0.001f || fx[18] > 0.001f || fx[20] > 0.001f || fx[22] > 0.001f
+    private fun moving(fx: FloatArray): Boolean = fx[12] > 0.5f || particles(fx)
+
+    /** Specks, petals or fireflies: these move visibly, so they get the full frame rate (smooth). */
+    private fun particles(fx: FloatArray): Boolean = fx[13] > 0.001f || fx[20] > 0.001f || fx[22] > 0.001f
+
+    @Volatile
+    private var particlesOnScreen = false
 
     // ---------------------------------------------------------------- tilt parallax
 
@@ -457,6 +462,7 @@ class WallpaperController(
         })
         val cur = if (screen == Screen.HOME) home else lock
         ambientOnScreen = moving(cur)
+        particlesOnScreen = particles(cur)
         updateTilt(home[23] > 0.001f || lock[23] > 0.001f)
         requestRender()
         kick()   // something moving may have just been turned on
@@ -482,7 +488,10 @@ class WallpaperController(
         shownKey = p.key
         writeStatus(describe(p.screen, null))
         val fx = fxFor(p.screen)
-        if (p.screen == screen) ambientOnScreen = moving(fx)
+        if (p.screen == screen) {
+            ambientOnScreen = moving(fx)
+            particlesOnScreen = particles(fx)
+        }
         val scroll = scrollFor(p.screen)
         val doFade = fade && visible
         if (doFade) fadeUntil = System.currentTimeMillis() + durationMs.toLong() + 150L

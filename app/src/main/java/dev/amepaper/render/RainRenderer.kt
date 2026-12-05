@@ -263,7 +263,9 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
             ((clock * 0.05 * 0.47) % tau).toFloat(),
         )
         GLES30.glUniform2f(u("uSwayPh"), ((clock * 1.0) % tau).toFloat(), ((clock * 0.73) % tau).toFloat())
-        GLES30.glUniform2f(u("uPetalPh"), ((clock * 0.35) % 4096.0).toFloat(), ((clock * 0.25) % 4096.0).toFloat())
+        GLES30.glUniform2f(u("uSlowPh"), ((clock * 0.23) % tau).toFloat(), ((clock * 0.17) % tau).toFloat())
+        // petals fall slowly (cells per second), the far layer slower still
+        GLES30.glUniform2f(u("uPetalPh"), ((clock * 0.2) % 4096.0).toFloat(), ((clock * 0.14) % 4096.0).toFloat())
         val k = 1f - kotlin.math.exp(-dt * 7f)
         tx += (tiltX - tx) * k
         ty += (tiltY - ty) * k
@@ -273,7 +275,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform4f(u("uDay"), d[0], d[1], d[2], d[3])
         ambient = layers.withIndex().any { (i, l) ->
             l.prepared != null && 1f - abs(mix - i) > 0.001f &&
-                (l.fx[12] > 0.5f || l.fx[13] > 0.001f || l.fx[18] > 0.001f || l.fx[20] > 0.001f || l.fx[22] > 0.001f)
+                (l.fx[12] > 0.5f || l.fx[13] > 0.001f || l.fx[20] > 0.001f || l.fx[22] > 0.001f)
         }
 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
@@ -415,7 +417,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         private val UNIFORMS = listOf(
             "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA", "uLookA", "uShadeA", "uMoveA", "uFilmA", "uAmbA",
             "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB", "uLookB", "uShadeB", "uMoveB", "uFilmB", "uAmbB",
-            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uClock", "uDriftPh", "uSwayPh", "uPetalPh", "uTilt", "uDay",
+            "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uClock", "uDriftPh", "uSwayPh", "uSlowPh", "uPetalPh", "uTilt", "uDay",
         )
 
         /** No effects: full brightness, rain visible, whole-screen frost off, shade off. */

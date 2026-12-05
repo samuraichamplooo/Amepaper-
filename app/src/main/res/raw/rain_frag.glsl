@@ -17,8 +17,8 @@ uniform vec4 uFxA;         // x brightness, y vignette, z grayscale, w rain visi
 uniform vec4 uLookA;       // x frost, y frost strip at the top (>= 1 = whole screen), z strip at the bottom, w pop
 uniform vec4 uShadeA;      // x widget shade top, y shade bottom, z reach, w depth blur
 uniform vec4 uMoveA;       // x drift on, y light specks, z per-picture seed
-uniform vec4 uFilmA;       // x grade (0 none, 1 warm, 2 teal & orange, 3 noir, 4 faded), y grain, z light leaks, w time-of-day tint on
-uniform vec4 uAmbA;        // x falling amount, y kind (0 cherry blossoms, 1 autumn leaves), z fireflies, w tilt parallax
+uniform vec4 uFilmA;       // y cinematic grain, w time-of-day tint on
+uniform vec4 uAmbA;        // x cherry blossoms, z fireflies, w tilt parallax
 
 uniform sampler2D uTexB;
 uniform sampler2D uMidB;
@@ -37,7 +37,8 @@ uniform vec2 uRes;         // surface size, px
 uniform vec3 uFallPh;      // falling-rain scroll per depth layer (wrapped on the CPU, seamless)
 uniform vec3 uDriftPh;     // slow drift phases (wrapped on the CPU, seamless)
 uniform float uClock;      // real seconds, for the light specks
-uniform vec2 uSwayPh;      // faster phases for sway, spin and blinking (wrapped on the CPU, seamless)
+uniform vec2 uSwayPh;      // faster phases for sway (wrapped on the CPU, seamless)
+uniform vec2 uSlowPh;      // slow phases for turning, firefly paths and glow (wrapped on the CPU, seamless)
 uniform vec2 uPetalPh;     // falling petals/leaves scroll, in cells (wrapped on the CPU, seamless)
 uniform vec2 uTilt;        // phone tilt, -1..1, smoothed
 uniform vec4 uDay;         // time-of-day tint: rgb multiplier, saturation
@@ -364,7 +365,7 @@ vec3 popColor(vec3 c, float p) {
     return mix(c, c * c * (3.0 - 2.0 * c), p * 0.45);
 }
 
-// Soft bokeh lights drifting slowly upward, tinted by the picture.
+// Soft bokeh lights drifting slowly upward, tinted by the picture. Kept faint and out of focus.
 vec3 specks(vec2 s, float amt, float seed, vec3 tint) {
     float aspect = uRes.x / uRes.y;
     vec2 b = vec2(s.x * aspect, s.y);
@@ -376,123 +377,100 @@ vec3 specks(vec2 s, float amt, float seed, vec3 tint) {
         vec2 id = floor(q);
         vec2 f = fract(q);
         float n = h21(id + seed * 3.1 + fi * 13.0);
-        if (n > 0.08 + amt * 0.85) continue;
-        float rate = 0.05 + 0.05 * h21(id + 7.0 + fi + seed);
+        if (n > 0.08 + amt * 0.8) continue;
+        float rate = 0.035 + 0.035 * h21(id + 7.0 + fi + seed);   // each one lives ~15–30 s
         float p = uClock * rate + n * 5.0;
         float k = floor(p);
         float life = p - k;
         vec2 h = h22(id + k * 3.1 + fi * 5.0 + seed);
         vec2 c = 0.3 + 0.4 * h;
-        c.y -= (life - 0.5) * 0.22;                               // rises
-        c.x += sin(life * TAU + h.x * 6.0) * 0.04;                 // sways
-        float r = mix(0.1, 0.2, h.y) * (1.0 - fi * 0.35);
+        c.y -= (life - 0.5) * 0.16;                                // rises slowly
+        c.x += sin(life * TAU + h.x * 6.0) * 0.03;                 // barely sways
+        float r = mix(0.1, 0.19, h.y) * (1.0 - fi * 0.35);
         float d = length(f - c);
-        float disk = 1.0 - smoothstep(r * 0.8, r, d);
-        float rim = smoothstep(r * 0.55, r * 0.95, d) * disk;
-        float glow = exp(-d * d / (r * r * 1.8)) * 0.35;
-        float a = sin(3.14159 * life);
-        acc += (disk * 0.5 + rim * 0.3 + glow) * a * a * (0.65 + 0.35 * fi);
+        float disk = 1.0 - smoothstep(r * 0.55, r, d);             // soft, out-of-focus edge
+        float glow = exp(-d * d / (r * r * 2.2)) * 0.3;
+        float a = smoothstep(0.0, 0.3, life) * (1.0 - smoothstep(0.65, 1.0, life));
+        acc += (disk * 0.45 + glow) * a * (0.7 + 0.3 * fi);
     }
-    return acc * tint * 0.42;
+    return acc * tint * 0.4;
 }
 
-// Cherry blossom petals or autumn leaves drifting down outside, tumbling as they fall.
+// Cherry blossom petals drifting down outside: slow, soft, a little out of focus, gently tumbling.
 // Returns premultiplied colour and coverage.
-vec4 falling(vec2 s, float amt, float kind, float seed) {
+vec4 falling(vec2 s, float amt, float seed) {
     float aspect = uRes.x / uRes.y;
     vec2 b = vec2(s.x * aspect, s.y);
     vec4 acc = vec4(0.0);
     for (int i = 0; i < 2; i++) {
         float fi = float(i);
-        float S = mix(4.6, 7.6, fi);
+        float S = mix(5.0, 8.0, fi);
         float ph = i == 0 ? uPetalPh.x : uPetalPh.y;
         vec2 q = vec2(b.x * S + ph * 0.25 + fi * 0.5, b.y * S - ph + fi * 0.3);
         vec2 id = floor(q);
         vec2 f = fract(q) - 0.5;
         vec2 idm = vec2(mod(id.x, 1024.0), mod(id.y, 4096.0));   // matches the CPU wrap
         float n = h21(idm + seed * 5.0 + fi * 17.0);
-        if (n > amt * 0.7) continue;
+        if (n > amt * 0.45) continue;
         vec2 h = h22(idm + fi * 3.0 + 1.7);
         vec2 c = (h - 0.5) * 0.2;
-        c.x += sin(uSwayPh.x + h.y * TAU) * 0.1;                  // sways side to side
+        c.x += sin(uSwayPh.x + h.y * TAU) * 0.08;                  // drifts side to side
         vec2 o = f - c;
-        float ang = (h.x > 0.5 ? uSwayPh.y : -uSwayPh.y) + h.x * TAU;
+        float ang = (h.x > 0.5 ? uSlowPh.x : -uSlowPh.x) + h.x * TAU;   // slow turn
         float ca = cos(ang);
         float sa = sin(ang);
         o = vec2(ca * o.x - sa * o.y, sa * o.x + ca * o.y);
-        o.x /= 0.3 + 0.7 * abs(cos(uSwayPh.x + h.y * 9.0));      // tumbles
-        float r = mix(0.19, 0.27, h.y);
-        float a;
-        vec3 col;
-        if (kind < 0.5) {
-            // petal: a soft oval with the little notch at its tip
-            float e = length(o / vec2(0.6, 1.0)) / r;
-            float notch = length(o - vec2(0.0, -r * 1.02)) / (r * 0.3);
-            a = (1.0 - smoothstep(0.82, 1.0, e)) * smoothstep(0.85, 1.15, notch);
-            col = mix(vec3(1.0, 0.9, 0.93), vec3(0.96, 0.6, 0.72), smoothstep(0.1, 1.0, e));
-        } else {
-            // leaf: pointed at both ends, with a darker middle vein
-            float y = o.y / r;
-            float w = 0.5 * r * max(1.0 - y * y, 0.0);
-            a = (1.0 - smoothstep(0.75, 1.0, abs(o.x) / max(w, 1e-4))) * step(abs(y), 1.0);
-            vec3 c1 = h.x < 0.33 ? vec3(0.93, 0.48, 0.12) : (h.x < 0.66 ? vec3(0.78, 0.2, 0.09) : vec3(0.95, 0.73, 0.2));
-            col = mix(c1, c1 * 0.55, (1.0 - smoothstep(0.0, 0.06 * r, abs(o.x))) * 0.6);
-        }
-        a *= 0.92 - fi * 0.3;                                     // the farther layer is lighter
+        float flip = cos(uSlowPh.y * 2.0 + h.y * 9.0);
+        o.x /= 0.35 + 0.65 * flip * flip;                           // tumbles, smoothly
+        float r = mix(0.17, 0.24, h.y) * (1.0 - fi * 0.15);
+        // petal: a soft oval with the little notch at its tip; the far layer is softer (depth)
+        float soft = mix(0.22, 0.4, fi);
+        float e = length(o / vec2(0.6, 1.0)) / r;
+        float notch = length(o - vec2(0.0, -r * 1.02)) / (r * 0.3);
+        float a = (1.0 - smoothstep(1.0 - soft, 1.0, e)) * smoothstep(0.8, 1.2, notch);
+        vec3 col = mix(vec3(1.0, 0.93, 0.95), vec3(0.97, 0.74, 0.82), smoothstep(0.1, 1.0, e));
+        col += 0.06 * (1.0 - smoothstep(0.0, 0.6, length(o + vec2(0.0, 0.3 * r)) / r));   // soft sheen
+        a *= 0.7 - fi * 0.25;
         acc += vec4(col * a, a) * (1.0 - acc.a);
     }
     return acc;
 }
 
-// Fireflies wandering and blinking.
+// Fireflies drifting lazily and glowing up and down softly.
 vec3 fireflies(vec2 s, float amt, float seed) {
     float aspect = uRes.x / uRes.y;
     vec2 b = vec2(s.x * aspect, s.y);
     vec3 acc = vec3(0.0);
     for (int i = 0; i < 2; i++) {
         float fi = float(i);
-        vec2 q = b * mix(3.6, 5.8, fi) + fi * 0.43;
+        vec2 q = b * mix(3.4, 5.6, fi) + fi * 0.43;
         vec2 id = floor(q);
         vec2 f = fract(q);
-        if (h21(id + seed * 7.0 + 3.3 + fi * 11.0) > amt * 0.9) continue;
+        if (h21(id + seed * 7.0 + 3.3 + fi * 11.0) > amt * 0.85) continue;
         vec2 h = h22(id + 9.1 + fi * 4.0);
-        vec2 c = 0.5 + vec2(sin(uSwayPh.x + h.x * TAU), sin(2.0 * uSwayPh.y + h.y * TAU)) * 0.3;
+        // a slow looping path with a tiny wobble on top
+        vec2 c = 0.5 + vec2(sin(uSlowPh.x + h.x * TAU), sin(2.0 * uSlowPh.y + h.y * TAU)) * 0.27
+                     + vec2(sin(uSwayPh.y * 2.0 + h.y * 9.0), cos(uSwayPh.x + h.x * 7.0)) * 0.012;
         float d = length(f - c);
-        float blink = pow(max(0.0, sin(3.0 * uSwayPh.y + h.x * 20.0)), 3.0);
-        float g = exp(-d * d / 0.009) * 0.5 + exp(-d * d / 0.0007);
-        acc += vec3(0.85, 1.0, 0.45) * g * (0.25 + 0.75 * blink) * (1.0 - fi * 0.35);
+        float pulse = 0.5 + 0.5 * sin(3.0 * uSlowPh.x + h.x * 20.0);
+        pulse = pulse * pulse * (3.0 - 2.0 * pulse);
+        float g = exp(-d * d / 0.01) * 0.45 + exp(-d * d / 0.0007) * 0.9;
+        acc += vec3(0.95, 0.98, 0.55) * g * (0.15 + 0.85 * pulse) * (1.0 - fi * 0.4);
     }
-    return acc * 0.85;
+    return acc * 0.8;
 }
 
-// Film colour grades.
-vec3 grade(vec3 c, float g) {
-    if (g < 0.5) return c;
-    float l = dot(c, vec3(0.299, 0.587, 0.114));
-    if (g < 1.5) {                       // warm film
-        c = c * vec3(1.07, 1.0, 0.88) + vec3(0.025, 0.012, 0.0);
-    } else if (g < 2.5) {                // teal & orange: teal shadows, orange highlights
-        c += vec3(-0.04, 0.05, 0.08) * (1.0 - l) + vec3(0.09, 0.03, -0.07) * l;
-        c = mix(vec3(l), c, 1.12);
-    } else if (g < 3.5) {                // noir
-        float m = smoothstep(0.03, 0.97, l);
-        m = mix(m, m * m * (3.0 - 2.0 * m), 0.7);
-        c = vec3(m) * vec3(1.0, 0.99, 0.96);
-    } else {                             // faded
-        c = mix(vec3(l), c, 0.75) * 0.86 + vec3(0.09, 0.085, 0.07);
-    }
-    return clamp(c, 0.0, 1.0);
-}
-
-// Soft warm light leaks drifting slowly along the edges.
-vec3 leaks(vec2 s, float amt, float seed) {
-    float aspect = uRes.x / uRes.y;
-    vec2 b = vec2(s.x * aspect, s.y);
-    vec2 p1 = vec2((0.02 + 0.12 * sin(uDriftPh.x + seed * 6.0)) * aspect, 0.18 + 0.22 * sin(uDriftPh.y + seed * 3.0));
-    vec2 p2 = vec2((0.98 + 0.1 * sin(uDriftPh.z + 1.0)) * aspect, 0.78 + 0.18 * sin(uDriftPh.x + seed * 4.0 + 2.0));
-    float a1 = exp(-dot(b - p1, b - p1) / 0.07);
-    float a2 = exp(-dot(b - p2, b - p2) / 0.09);
-    return (vec3(1.0, 0.45, 0.15) * a1 + vec3(1.0, 0.28, 0.38) * a2 * 0.8) * amt * 0.6;
+// Fine, soft film grain: value noise (not harsh pixels), a little stronger in the shadows.
+float filmGrain(vec2 s) {
+    vec2 p = s * uRes / 1.3 + floor(uClock * 24.0) * vec2(37.1, 17.7);
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = h21(i);
+    float b = h21(i + vec2(1.0, 0.0));
+    float c = h21(i + vec2(0.0, 1.0));
+    float d = h21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) - 0.5;
 }
 
 vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec4 fx, vec4 look, vec4 shd, vec4 mv,
@@ -535,7 +513,7 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
     }
     // outside the window: falling petals/leaves and fireflies (frost softens them)
     if (amb.x > 0.001) {
-        vec4 pl = falling(s + clamp(uTilt, -1.0, 1.0) * 0.012 * amb.w, amb.x, amb.y, mv.z);
+        vec4 pl = falling(s + clamp(uTilt, -1.0, 1.0) * 0.012 * amb.w, amb.x, mv.z);
         base = base * (1.0 - pl.a * (1.0 - fr * 0.6)) + pl.rgb * (1.0 - fr * 0.6);
     }
     if (amb.z > 0.001) base += fireflies(s, amb.z, mv.z) * (1.0 - fr * 0.5);
@@ -578,18 +556,15 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
         float l = dot(base, vec3(0.299, 0.587, 0.114));
         base = mix(vec3(l), base, uDay.w) * uDay.rgb;
     }
-    base = grade(base, film.x);
-    if (film.z > 0.001) base = 1.0 - (1.0 - base) * (1.0 - leaks(s, film.z, mv.z));
     // widget shade: a soft darkening behind the clock and widgets at the top (and bottom)
     float gt = clamp(1.0 - s.y / max(shd.z, 0.02), 0.0, 1.0);
     float gb = clamp(1.0 - (1.0 - s.y) / max(shd.z * 0.8, 0.02), 0.0, 1.0);
     float dark = max(shd.x * gt * gt * (3.0 - 2.0 * gt), shd.y * gb * gb * (3.0 - 2.0 * gb));
     base *= 1.0 - 0.82 * dark;
     if (film.y > 0.001) {
-        // film grain, strongest in the midtones (moves when the wallpaper animates)
+        // cinematic grain: fine and soft, a touch stronger in the shadows (moves when the wallpaper animates)
         float l = dot(base, vec3(0.299, 0.587, 0.114));
-        float g = h21(floor(s * uRes / 1.5) + floor(uClock * 24.0) * 7.31) - 0.5;
-        base += g * 0.14 * film.y * (1.0 - abs(l - 0.5) * 1.3);
+        base += filmGrain(s) * 0.075 * film.y * (1.15 - l * 0.7);
     }
     return base;
 }
