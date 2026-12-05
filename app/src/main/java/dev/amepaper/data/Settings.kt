@@ -92,6 +92,9 @@ object K {
     val INTERVAL_HOME = IntKey("interval_home", 1440)
     val INTERVAL_LOCK = IntKey("interval_lock", 1440)
     val SHUFFLE = BoolKey("shuffle", true)
+    /** Pictures already shown in the current shuffle round, per screen. */
+    val HOME_SEEN = StrKey("home_seen", "")
+    val LOCK_SEEN = StrKey("lock_seen", "")
     val HOME_ALBUM = StrKey("home_album", "")
     val LOCK_ALBUM = StrKey("lock_album", "")
     val HOME_IMAGE = StrKey("home_image", "")

@@ -43,21 +43,53 @@ object Changer {
         return maxOf(1, minutes) * 60_000L
     }
 
-    private fun advance(sp: SharedPreferences, s: Screen, e: SharedPreferences.Editor) {
-        val album = albumFor(sp, s) ?: return
+    private fun seenKey(s: Screen): StrKey = if (s == Screen.HOME) K.HOME_SEEN else K.LOCK_SEEN
+
+    /**
+     * Moves [s] to its next picture and returns its id. Never the picture already on screen.
+     * Shuffle works like a shuffled deck: every picture comes up once before any repeats.
+     * [avoid] is the other screen's picture, skipped when there's another choice.
+     */
+    private fun advance(sp: SharedPreferences, s: Screen, e: SharedPreferences.Editor, avoid: String? = null): String? {
+        val album = albumFor(sp, s) ?: return null
         val imgs = album.images
-        if (imgs.isEmpty()) return
-        val idx = imgs.indexOfFirst { it.id == sp.get(imageKey(s)) }
-        val next = when {
-            imgs.size == 1 -> 0
-            sp.get(K.SHUFFLE) -> {
-                var r = Random.nextInt(imgs.size)
-                while (r == idx) r = Random.nextInt(imgs.size)
-                r
-            }
-            else -> (idx + 1).mod(imgs.size)
+        if (imgs.isEmpty()) return null
+        // what's really on screen (a missing id falls back to the first picture, like current() does)
+        val cur = (imgs.firstOrNull { it.id == sp.get(imageKey(s)) } ?: imgs.first()).id
+        if (imgs.size == 1) {
+            e.putString(imageKey(s).name, cur)
+            return cur
         }
-        e.putString(imageKey(s).name, imgs[next].id)
+        val ids = imgs.map { it.id }
+        val next = if (sp.get(K.SHUFFLE)) {
+            var seen = sp.get(seenKey(s)).split(',').filter { it in ids }.toMutableSet()
+            var left = ids.filter { it != cur && it !in seen }
+            if (left.isEmpty()) {
+                // everything's been shown: start a new round (still not the current one)
+                seen = mutableSetOf()
+                left = ids.filter { it != cur }
+            }
+            val choice = left.filter { it != avoid }.ifEmpty { left }
+            val pick = choice[Random.nextInt(choice.size)]
+            seen += cur
+            seen += pick
+            e.putString(seenKey(s).name, seen.joinToString(","))
+            pick
+        } else {
+            val idx = ids.indexOf(cur)
+            var n = (idx + 1).mod(ids.size)
+            if (ids[n] == avoid && ids.size > 2) n = (n + 1).mod(ids.size)
+            ids[n]
+        }
+        e.putString(imageKey(s).name, next)
+        return next
+    }
+
+    /** The picture the other screen shows (or is about to), to keep home and lock different. */
+    private fun other(sp: SharedPreferences, s: Screen, picked: Map<Screen, String>): String? {
+        val o = if (s == Screen.HOME) Screen.LOCK else Screen.HOME
+        if (sp.get(K.MIRROR) || albumFor(sp, o)?.id != albumFor(sp, s)?.id) return null
+        return picked[o] ?: current(sp, o)?.id
     }
 
     /** Screens the changer is allowed to rotate. */
@@ -72,8 +104,9 @@ object Changer {
         val now = System.currentTimeMillis()
         val e = sp.edit()
         val targets = rotating(sp).ifEmpty { listOf(Screen.HOME) }
+        val picked = HashMap<Screen, String>()
         for (s in targets) {
-            advance(sp, s, e)
+            advance(sp, s, e, other(sp, s, picked))?.let { picked[s] = it }
             e.putLong(nextKey(s).name, now + intervalMs(sp, s))
         }
         e.apply()
@@ -105,6 +138,7 @@ object Changer {
         var changed = false
         var touched = false
         val e = sp.edit()
+        val picked = HashMap<Screen, String>()
         for (s in rotating(sp)) {
             val iv = intervalMs(sp, s)
             val next = sp.get(nextKey(s))
@@ -114,7 +148,7 @@ object Changer {
                 continue
             }
             if (now >= next) {
-                advance(sp, s, e)
+                advance(sp, s, e, other(sp, s, picked))?.let { picked[s] = it }
                 val late = (now - next) % iv
                 e.putLong(nextKey(s).name, now + iv - late)
                 changed = true
