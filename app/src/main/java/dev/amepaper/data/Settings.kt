@@ -2,6 +2,9 @@ package dev.amepaper.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Point
+import android.os.Build
+import android.view.WindowManager
 
 class BoolKey(val name: String, val def: Boolean)
 class IntKey(val name: String, val def: Int)
@@ -240,6 +243,30 @@ object Screens {
         val key = if (dispFor(w, h) == Disp.COVER) K.ASPECT_TALL else K.ASPECT_WIDE
         val a = minOf(w, h).toFloat() / maxOf(w, h)
         if (kotlin.math.abs(sp.get(key) - a) > 0.004f) sp.edit().putFloat(key.name, a).apply()
+    }
+
+    /**
+     * The placement for the screen the phone is showing right now (folded or unfolded, and which way
+     * up). Uses the whole display, not the app's window, so split screen or pop-up view can't make an
+     * unfolded phone look like the cover screen.
+     */
+    fun displayPlacement(ctx: Context, screen: Screen): Placement {
+        val (w, h) = displaySize(ctx)
+        return Placement.forSize(screen, w, h)
+    }
+
+    private fun displaySize(ctx: Context): Pair<Int, Int> {
+        val wm = ctx.getSystemService(WindowManager::class.java)
+        if (wm != null && Build.VERSION.SDK_INT >= 30) {
+            val b = runCatching { wm.maximumWindowMetrics.bounds }.getOrNull()
+            if (b != null && b.width() > 0 && b.height() > 0) return Pair(b.width(), b.height())
+        }
+        val p = Point()
+        @Suppress("DEPRECATION")
+        runCatching { wm?.defaultDisplay?.getRealSize(p) }
+        if (p.x > 0 && p.y > 0) return Pair(p.x, p.y)
+        val m = ctx.resources.displayMetrics
+        return Pair(m.widthPixels, m.heightPixels)
     }
 
     /** Width / height of the screen a placement stands for. */

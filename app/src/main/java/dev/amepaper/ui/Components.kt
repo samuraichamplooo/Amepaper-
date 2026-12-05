@@ -211,7 +211,10 @@ class CropTransformation(private val crop: Crop) : Transformation {
 @Composable
 fun currentPlacement(screen: Screen): Placement {
     val conf = LocalConfiguration.current
-    return Placement.forSize(screen, conf.screenWidthDp, conf.screenHeightDp)
+    val ctx = LocalContext.current
+    return remember(screen, conf.screenWidthDp, conf.screenHeightDp, conf.orientation) {
+        Screens.displayPlacement(ctx, screen)
+    }
 }
 
 /** The framing [img] uses on [p] (its own or the one it follows). */

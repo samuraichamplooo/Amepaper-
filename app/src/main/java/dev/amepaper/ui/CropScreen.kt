@@ -84,6 +84,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -189,8 +194,25 @@ private class CropModel(private val sp: SharedPreferences, private val img: Wall
     private val devicePlacement = start
 
     /** The screens this edit applies to (any of the 8). The frame uses [placement]'s shape. */
-    var selection by mutableStateOf(if (img.crops.size <= 1) Placement.ALL.toSet() else setOf(start))
+    var selection by mutableStateOf(defaultSelection(start))
         private set
+
+    /**
+     * A picture with one framing (or none) is edited everywhere at once. One with several (say a
+     * folded and an unfolded framing) is edited on the screen you're holding: both ways up, and the
+     * other screen (home ↔ lock) too unless that one was framed differently on purpose. Editing a
+     * single shape only used to miss the wallpaper you were looking at when its shape was guessed
+     * differently, so the edit seemed not to apply.
+     */
+    private fun defaultSelection(start: Placement): Set<Placement> {
+        val crops = img.crops
+        if (crops.size <= 1) return Placement.ALL.toSet()
+        val here = Placement.ALL.filter { it.disp == start.disp && it.screen == start.screen }
+        val mine = crops[start.key] ?: crops[start.otherOrient.key]
+        val theirs = crops[start.otherScreen.key] ?: crops[start.otherScreen.otherOrient.key]
+        val together = theirs == null || mine == null || theirs == mine
+        return if (together) (here + here.map { it.otherScreen }).toSet() else here.toSet()
+    }
 
     val allSelected: Boolean get() = selection.size == Placement.ALL.size
 
@@ -213,9 +235,13 @@ private class CropModel(private val sp: SharedPreferences, private val img: Wall
         get() {
             val sel = selection
             val first = sel.first()
+            val oneDisp = sel.all { it.disp == first.disp }
             return when {
                 allSelected -> "All screens"
                 sel.size == 1 -> first.label
+                oneDisp && sel.size == 4 -> "${first.disp.label} · home & lock"
+                oneDisp && sel.size == 2 && sel.all { it.screen == first.screen } ->
+                    "${if (first.screen == Screen.HOME) "Home" else "Lock"} · ${first.disp.label}"
                 sel.size == 2 && first.otherScreen in sel -> "Home & lock · ${first.disp.label} · ${first.orient.label}"
                 else -> "${sel.size} screens"
             }
@@ -639,7 +665,7 @@ fun CropScreen(
 
     val conf = LocalConfiguration.current
     val model = remember(img.id, img.file) {
-        CropModel(sp, img, Placement.forSize(startScreen, conf.screenWidthDp, conf.screenHeightDp))
+        CropModel(sp, img, Screens.displayPlacement(ctx, startScreen))
     }
 
     LaunchedEffect(model) {
@@ -816,6 +842,22 @@ fun CropScreen(
     }
     BackHandler(enabled = !fullPreview) { leave() }
     BackHandler(enabled = fullPreview) { fullPreview = false }
+
+    // Swiping home (or to another app) to check the wallpaper skips the back button, so save then too,
+    // and whenever the editor closes some other way.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val keep = rememberUpdatedState { if (model.dirty && model.ready) store() }
+    DisposableEffect(lifecycleOwner, model) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_PAUSE) keep.value()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(obs)
+            // not after the picture was swapped for another one (its old framings no longer fit)
+            if (Library.findImage(imageId)?.file == img.file) keep.value()
+        }
+    }
 
     fun runAi() {
         aiBusy = true
