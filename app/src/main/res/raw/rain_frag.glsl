@@ -20,6 +20,7 @@ uniform vec4 uMoveA;       // x drift on, y light specks, z per-picture seed
 uniform vec4 uFilmA;       // y cinematic grain, w time-of-day tint on
 uniform vec4 uAmbA;        // x cherry blossoms, z fireflies, w tilt parallax
 uniform vec4 uAtmoA;       // x drifting mist, y shooting stars on, z dust in light, w breathing glow
+uniform vec4 uDepthA;      // depth blur (strength is uShadeA.w): x top, y bottom, z reach, w smoothness
 
 uniform sampler2D uTexB;
 uniform sampler2D uMidB;
@@ -33,6 +34,7 @@ uniform vec4 uMoveB;
 uniform vec4 uFilmB;
 uniform vec4 uAmbB;
 uniform vec4 uAtmoB;
+uniform vec4 uDepthB;
 uniform float uMix;        // 0 = layer A, 1 = layer B
 
 uniform vec2 uRes;         // surface size, px
@@ -319,7 +321,7 @@ void pick(inout Drop best, Drop d) {
 vec3 glass(sampler2D tex, sampler2D mid, sampler2D fog, vec2 uv, float blur) {
     vec3 s = textureLod(tex, uv, 0.0).rgb;
     if (blur <= 0.002) return s;
-    vec3 m = texture(mid, uv).rgb;
+    vec3 m = textureLod(mid, uv, 0.0).rgb;
     if (blur < 0.5) return mix(s, m, blur * 2.0);
     return mix(m, texture(fog, uv).rgb, (blur - 0.5) * 2.0);
 }
@@ -331,6 +333,39 @@ vec3 sampleImage(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 co
     if (inside > 0.5) return img;
     vec2 cuv = clamp((p - cover.xy) / max(cover.zw - cover.xy, vec2(1e-5)), 0.0, 1.0);
     return texture(fog, cuv).rgb * 0.6;
+}
+
+// How much depth blur a row gets: the most at the screen edge, easing off to nothing [reach] of the
+// way to the middle (reach 1 = right to the middle). Smoothness spreads the fade over that whole
+// stretch (1) or keeps it to its inner end for a firmer edge (0).
+float depthAmount(float y, float strength, vec4 d) {
+    if (strength < 0.001) return 0.0;
+    float len = 0.5 * max(d.z, 0.02);
+    float w = mix(0.2, 1.0, clamp(d.w, 0.0, 1.0));
+    float top = 1.0 - smoothstep(1.0 - w, 1.0, y / len);
+    float bottom = 1.0 - smoothstep(1.0 - w, 1.0, (1.0 - y) / len);
+    return strength * max(d.x * top, d.y * bottom);
+}
+
+// Depth blur that grows smoothly instead of cross-fading between a few fixed blurs: the light-blur
+// copy's mipmaps (each level twice as soft), read with four offset taps so the coarse levels don't
+// look blocky. b: 0 = sharp ... 1 = very soft.
+vec3 depthSample(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec2 p, float b) {
+    vec2 uv = (p - rect.xy) / max(rect.zw - rect.xy, vec2(1e-5));
+    float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
+    if (inside < 0.5) {
+        vec2 cuv = clamp((p - cover.xy) / max(cover.zw - cover.xy, vec2(1e-5)), 0.0, 1.0);
+        return texture(fog, cuv).rgb * 0.6;
+    }
+    uv = clamp(uv, 0.0, 1.0);
+    if (b < 0.15) return mix(textureLod(tex, uv, 0.0).rgb, textureLod(mid, uv, 0.0).rgb, b / 0.15);
+    float lod = (min(b, 1.0) - 0.15) / 0.85 * 4.5;
+    vec2 t = exp2(lod) / vec2(textureSize(mid, 0)) * 0.7;
+    vec3 c = textureLod(mid, uv + vec2(t.x, t.y * 0.35), lod).rgb
+           + textureLod(mid, uv + vec2(-t.x * 0.35, t.y), lod).rgb
+           + textureLod(mid, uv + vec2(-t.x, -t.y * 0.35), lod).rgb
+           + textureLod(mid, uv + vec2(t.x * 0.35, -t.y), lod).rgb;
+    return c * 0.25;
 }
 
 vec3 applyFx(vec3 c, vec2 s, vec4 fx) {
@@ -566,7 +601,7 @@ float breath(vec2 s, float amt) {
 }
 
 vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec4 fx, vec4 look, vec4 shd, vec4 mv,
-           vec4 film, vec4 amb, vec4 atm, vec2 s, Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
+           vec4 film, vec4 amb, vec4 atm, vec4 dpt, vec2 s, Drop best, vec2 disp, float clearAmt, vec2 ringDisp, float ringAmt, float fall) {
     float vis = fx.w;
     vec2 si = drift(s, mv.x, mv.z);                       // where the picture is seen behind the glass
     if (amb.w > 0.001) {
@@ -587,11 +622,18 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
         vec2 grain = h22(floor(s * uRes / 3.0) + 5.0) - 0.5;  // coarser etching
         sp += (fine * 0.55 + grain * 0.9) * (2.0 + 6.0 * fe) * fe / uRes;
     }
-    // depth blur: the middle stays sharp, the top and bottom soften (tilt-shift)
-    float dep = shd.w * smoothstep(0.1, 0.5, abs(s.y - 0.52));
-    float blur = max(max(uFog * vis * (1.0 - clearAmt), fe * 0.85), dep * 0.9);
+    float blur = max(uFog * vis * (1.0 - clearAmt), fe * 0.85);
     vec2 spc = clamp(sp, vec2(0.0), vec2(1.0));
     vec3 base = sampleImage(tex, mid, fog, rect, cover, spc, blur);
+    // depth blur: the top and bottom soften (tilt-shift); where it's softer than the glass, it wins
+    float dep = depthAmount(s.y, shd.w, dpt);
+    if (dep > 0.001) {
+        float glassDep = blur < 0.5 ? blur * 0.3 : 0.15 + (blur - 0.5) * 1.6;   // glass blur on the depth scale
+        if (dep > glassDep) {
+            base = mix(base, depthSample(tex, mid, fog, rect, cover, spc, dep), smoothstep(0.0, 0.06, dep - glassDep));
+            blur = max(blur, dep < 0.15 ? dep / 0.3 : min(1.0, 0.5 + (dep - 0.15) / 1.6));
+        }
+    }
     // pop, part 1: clarity (local contrast against the softened copy)
     if (look.w > 0.001 && blur < 0.6) {
         // wide radius (between the soft and foggy copies) lifts depth without edge halos
@@ -728,12 +770,12 @@ void main() {
 
     vec3 col;
     if (uMix <= 0.001) {
-        col = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, uAtmoA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        col = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, uAtmoA, uDepthA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
     } else if (uMix >= 0.999) {
-        col = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, uAtmoB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        col = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, uAtmoB, uDepthB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
     } else {
-        vec3 a = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, uAtmoA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
-        vec3 c = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, uAtmoB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        vec3 a = shade(uTexA, uMidA, uFogA, uRectA, uCoverA, uFxA, uLookA, uShadeA, uMoveA, uFilmA, uAmbA, uAtmoA, uDepthA, s, best, disp, clearAmt, ringDisp, ring.z, fall);
+        vec3 c = shade(uTexB, uMidB, uFogB, uRectB, uCoverB, uFxB, uLookB, uShadeB, uMoveB, uFilmB, uAmbB, uAtmoB, uDepthB, s, best, disp, clearAmt, ringDisp, ring.z, fall);
         col = mix(a, c, smoothstep(0.0, 1.0, uMix));
     }
     fragColor = vec4(col, 1.0);

@@ -300,6 +300,7 @@ class WallpaperController(
             0f, look.grain, 0f, if (look.dayTint) 1f else 0f,
             if (look.petals == "sakura") look.petalAmt else 0f, 0f, look.fireflies, look.parallax,
             look.mist, if (look.stars) 1f else 0f, look.dust, look.breath,
+            look.depthTop, look.depthBottom, look.depthReach, look.depthSmooth,
         )
     }
 

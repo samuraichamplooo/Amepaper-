@@ -32,7 +32,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         var fog = 0
         var texGen = -1
         var dirty = false
-        /** 28 floats: fx (bright, vignette, gray, rain), look, shade, motion, film, ambient, atmosphere — see the shader. */
+        /** 32 floats: fx (bright, vignette, gray, rain), look, shade, motion, film, ambient, atmosphere, depth — see the shader. */
         var fx = defaultFx()
         var scroll = false
         val rect = floatArrayOf(0f, 0f, 1f, 1f)
@@ -305,6 +305,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform4f(u("uFilm$s"), l.fx[16], l.fx[17], l.fx[18], l.fx[19])
         GLES30.glUniform4f(u("uAmb$s"), l.fx[20], l.fx[21], l.fx[22], l.fx[23])
         GLES30.glUniform4f(u("uAtmo$s"), l.fx[24], l.fx[25], l.fx[26], l.fx[27])
+        if (l.fx.size >= 32) GLES30.glUniform4f(u("uDepth$s"), l.fx[28], l.fx[29], l.fx[30], l.fx[31])
     }
 
     /** Where the image sits on screen, in 0..1 screen coordinates (top-left origin). */
@@ -354,13 +355,14 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     private fun upload(l: Layer) {
         val p = l.prepared ?: run { l.dirty = false; return }
         l.tex = texFrom(p.sharp)
-        l.mid = texFrom(p.mid)
+        l.mid = texFrom(p.mid, mips = true)
         l.fog = texFrom(p.fog)
         l.texGen = gen
         l.dirty = false
     }
 
-    private fun texFrom(b: Bitmap): Int {
+    /** [mips]: smaller and smaller copies too, for the depth blur's smooth softening. */
+    private fun texFrom(b: Bitmap, mips: Boolean = false): Int {
         if (b.isRecycled) return 0
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
@@ -371,6 +373,10 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 1)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
+        if (mips) {
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        }
         return ids[0]
     }
 
@@ -418,8 +424,8 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
     companion object {
         private const val TAG = "AmeRenderer"
         private val UNIFORMS = listOf(
-            "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA", "uLookA", "uShadeA", "uMoveA", "uFilmA", "uAmbA", "uAtmoA",
-            "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB", "uLookB", "uShadeB", "uMoveB", "uFilmB", "uAmbB", "uAtmoB",
+            "uTexA", "uMidA", "uFogA", "uRectA", "uCoverA", "uFxA", "uLookA", "uShadeA", "uMoveA", "uFilmA", "uAmbA", "uAtmoA", "uDepthA",
+            "uTexB", "uMidB", "uFogB", "uRectB", "uCoverB", "uFxB", "uLookB", "uShadeB", "uMoveB", "uFilmB", "uAmbB", "uAtmoB", "uDepthB",
             "uMix", "uRes", "uTime", "uRain", "uDrops", "uSize", "uFog", "uRefr", "uTrail", "uImpact", "uFall", "uFallPh", "uClock", "uDriftPh", "uSwayPh", "uSlowPh", "uMistPh", "uPetalPh", "uTilt", "uDay",
         )
 
@@ -432,6 +438,7 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
             0f, 0f, 0f, 0f,
             0f, 0f, 0f, 0f,
             0f, 0f, 0f, 0f,
+            1f, 1f, 0.8f, 1f,
         )
     }
 }

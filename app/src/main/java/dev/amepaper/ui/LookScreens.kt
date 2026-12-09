@@ -203,8 +203,16 @@ fun LookControls(look: Look, showRain: Boolean, onChange: (Look) -> Unit) {
     SectionLabel("Depth blur")
     GroupCard {
         Spacer(Modifier.height(8.dp))
-        LookSlider("Depth blur", look.depth) { onChange(look.copy(depth = it)) }
-        Hint("Softens the top and bottom so the middle of the picture stands out.")
+        LookSlider("Strength", look.depth) { onChange(look.copy(depth = it)) }
+        LookSlider("Top", look.depthTop) { onChange(look.copy(depthTop = it)) }
+        LookSlider("Bottom", look.depthBottom) { onChange(look.copy(depthBottom = it)) }
+        LookSlider("Reach", look.depthReach, 0.1f..1f) { onChange(look.copy(depthReach = it)) }
+        LookSlider("Smoothness", look.depthSmooth) { onChange(look.copy(depthSmooth = it)) }
+        Hint(
+            "Softens the top and bottom so the middle stands out, like a camera's focus. Reach is how far " +
+                "towards the middle it goes (100% = all the way). Smoothness: high fades in gradually, " +
+                "low gives a firmer edge.",
+        )
     }
 
     SectionLabel("Ambient")

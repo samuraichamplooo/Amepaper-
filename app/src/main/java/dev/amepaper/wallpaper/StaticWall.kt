@@ -170,6 +170,46 @@ object StaticWall {
     }
 
     /** The finished wallpaper for [s]: framing, fill, scaling and effects baked in. */
+    /**
+     * The live wallpaper's depth blur, baked in: copies of the picture, each twice as soft as the one
+     * before, laid over it row by row in the same amounts as the shader's depth curve.
+     */
+    private fun depthBlur(c: Canvas, out: Bitmap, look: Look) {
+        val w = out.width.toFloat()
+        val h = out.height.toFloat()
+        // 0 = sharp, 1 = light blur, then one level per halving (the shader's mipmap levels)
+        fun level(b: Float): Float = if (b < 0.15f) b / 0.15f else 1f + (b.coerceAtMost(1f) - 0.15f) / 0.85f * 4.5f
+        val top = level(look.depth * max(look.depthTop, look.depthBottom))
+        var cur = dev.amepaper.render.Blur.mid(out)
+        val n = 128
+        var k = 1
+        while (k - 1 < top) {
+            val colors = IntArray(n)
+            val stops = FloatArray(n)
+            for (i in 0 until n) {
+                val y = i / (n - 1f)
+                stops[i] = y
+                val a = (level(look.depthAt(y)) - (k - 1)).coerceIn(0f, 1f)
+                colors[i] = Color.argb((a * 255f).toInt(), 0, 0, 0)
+            }
+            val layer = c.saveLayer(0f, 0f, w, h, null)
+            c.drawBitmap(cur, null, RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawRect(0f, 0f, w, h, Paint().apply {
+                shader = android.graphics.LinearGradient(0f, 0f, 0f, h, colors, stops, Shader.TileMode.CLAMP)
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            })
+            c.restoreToCount(layer)
+            k++
+            if (k - 1 >= top) break
+            val half = Bitmap.createScaledBitmap(cur, max(4, cur.width / 2), max(4, cur.height / 2), true)
+            val next = dev.amepaper.render.Blur.box(half, 1, 2)
+            half.recycle()
+            cur.recycle()
+            cur = next
+        }
+        cur.recycle()
+    }
+
     private fun render(sp: SharedPreferences, s: Screen, w: Int, h: Int): Bitmap {
         val img = Changer.current(sp, s)
         val mode = ScaleMode.from(sp.get(K.SCALE))
@@ -212,6 +252,7 @@ object StaticWall {
             colorFilter = ColorMatrixColorFilter(cm)
         }
         c.drawBitmap(p.sharp, null, dst, paint)
+        if (look.depth > 0.001f) depthBlur(c, out, look)
 
         // widget shade, measured from the finished picture like the live wallpaper does
         if (look.shadeTop > 0.001f || look.shadeBottom > 0.001f) {

@@ -148,6 +148,10 @@ object K {
     val SHADE_AUTO = BoolKey("shade_auto", true)
     val POP = FloatKey("pop", 0f)
     val DEPTH = FloatKey("depth", 0f)
+    val DEPTH_TOP = FloatKey("depth_top", 1f)
+    val DEPTH_BOTTOM = FloatKey("depth_bottom", 1f)
+    val DEPTH_REACH = FloatKey("depth_reach", 0.8f)
+    val DEPTH_SMOOTH = FloatKey("depth_smooth", 1f)
     val DRIFT = BoolKey("drift", false)
     val SPECKS = FloatKey("specks", 0f)
     val PETALS = StrKey("petals", "off")
@@ -209,6 +213,7 @@ object K {
     val LOOK_KEYS = setOf(
         FROST.name, FROST_AREA.name, FROST_STRIP.name, SHADE_TOP.name, SHADE_BOTTOM.name, SHADE_REACH.name,
         SHADE_AUTO.name, POP.name, DEPTH.name, DRIFT.name, SPECKS.name,
+        DEPTH_TOP.name, DEPTH_BOTTOM.name, DEPTH_REACH.name, DEPTH_SMOOTH.name,
         PETALS.name, PETAL_AMT.name, FIREFLIES.name, DAY_TINT.name, PARALLAX.name, GRAIN.name,
         MIST.name, STARS.name, DUST.name, BREATH.name,
     )
