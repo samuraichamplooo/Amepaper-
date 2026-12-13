@@ -354,14 +354,14 @@ class RainRenderer(ctx: Context) : GLSurfaceView.Renderer {
 
     private fun upload(l: Layer) {
         val p = l.prepared ?: run { l.dirty = false; return }
-        l.tex = texFrom(p.sharp)
-        l.mid = texFrom(p.mid, mips = true)
+        l.tex = texFrom(p.sharp, mips = true)
+        l.mid = texFrom(p.mid)
         l.fog = texFrom(p.fog)
         l.texGen = gen
         l.dirty = false
     }
 
-    /** [mips]: smaller and smaller copies too, for the depth blur's smooth softening. */
+    /** [mips]: smaller and smaller copies too, which the depth blur reads so it can grow smoothly. */
     private fun texFrom(b: Bitmap, mips: Boolean = false): Int {
         if (b.isRecycled) return 0
         val ids = IntArray(1)

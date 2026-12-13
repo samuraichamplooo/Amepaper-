@@ -347,25 +347,35 @@ float depthAmount(float y, float strength, vec4 d) {
     return strength * max(d.x * top, d.y * bottom);
 }
 
-// Depth blur that grows smoothly instead of cross-fading between a few fixed blurs: the light-blur
-// copy's mipmaps (each level twice as soft), read with four offset taps so the coarse levels don't
-// look blocky. b: 0 = sharp ... 1 = very soft.
-vec3 depthSample(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, vec2 p, float b) {
-    vec2 uv = (p - rect.xy) / max(rect.zw - rect.xy, vec2(1e-5));
+// Depth blur as a real lens blur whose size grows continuously from nothing: 16 taps spread over a
+// disc of radius [b] (0..1 → up to 6% of the screen height), each tap read from a mipmap level as
+// soft as the gaps between taps, so there are no ghost edges or steps however small or large it is.
+vec3 depthSample(sampler2D tex, sampler2D fog, vec4 rect, vec4 cover, vec2 p, float b) {
+    vec2 size = max(rect.zw - rect.xy, vec2(1e-5));
+    vec2 uv = (p - rect.xy) / size;
     float inside = step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);
     if (inside < 0.5) {
         vec2 cuv = clamp((p - cover.xy) / max(cover.zw - cover.xy, vec2(1e-5)), 0.0, 1.0);
         return texture(fog, cuv).rgb * 0.6;
     }
     uv = clamp(uv, 0.0, 1.0);
-    if (b < 0.15) return mix(textureLod(tex, uv, 0.0).rgb, textureLod(mid, uv, 0.0).rgb, b / 0.15);
-    float lod = (min(b, 1.0) - 0.15) / 0.85 * 4.5;
-    vec2 t = exp2(lod) / vec2(textureSize(mid, 0)) * 0.7;
-    vec3 c = textureLod(mid, uv + vec2(t.x, t.y * 0.35), lod).rgb
-           + textureLod(mid, uv + vec2(-t.x * 0.35, t.y), lod).rgb
-           + textureLod(mid, uv + vec2(-t.x, -t.y * 0.35), lod).rgb
-           + textureLod(mid, uv + vec2(t.x * 0.35, -t.y), lod).rgb;
-    return c * 0.25;
+    float r = clamp(b, 0.0, 1.0) * 0.06;
+    vec2 rad = vec2(r * uRes.y / max(uRes.x, 1.0), r) / size;   // disc radius in picture coordinates
+    vec2 ts = vec2(textureSize(tex, 0));
+    float texels = max(rad.x * ts.x, rad.y * ts.y);
+    if (texels < 0.35) return textureLod(tex, uv, 0.0).rgb;
+    float lod = max(0.0, log2(texels * 0.5));
+    vec3 acc = vec3(0.0);
+    float wsum = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float fi = float(i) + 0.5;
+        float rr = sqrt(fi / 16.0);
+        float a = fi * 2.3999632;
+        float w = 1.0 - 0.45 * rr * rr;   // a little more weight in the middle, like a soft lens
+        acc += textureLod(tex, clamp(uv + vec2(cos(a), sin(a)) * rr * rad, 0.0, 1.0), lod).rgb * w;
+        wsum += w;
+    }
+    return acc / wsum;
 }
 
 vec3 applyFx(vec3 c, vec2 s, vec4 fx) {
@@ -630,7 +640,7 @@ vec3 shade(sampler2D tex, sampler2D mid, sampler2D fog, vec4 rect, vec4 cover, v
     if (dep > 0.001) {
         float glassDep = blur < 0.5 ? blur * 0.3 : 0.15 + (blur - 0.5) * 1.6;   // glass blur on the depth scale
         if (dep > glassDep) {
-            base = mix(base, depthSample(tex, mid, fog, rect, cover, spc, dep), smoothstep(0.0, 0.06, dep - glassDep));
+            base = mix(base, depthSample(tex, fog, rect, cover, spc, dep), smoothstep(0.0, 0.06, dep - glassDep));
             blur = max(blur, dep < 0.15 ? dep / 0.3 : min(1.0, 0.5 + (dep - 0.15) / 1.6));
         }
     }
