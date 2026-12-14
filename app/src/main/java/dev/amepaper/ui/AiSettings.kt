@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 
 const val CF_TOKEN_URL = "https://dash.cloudflare.com/profile/api-tokens"
 const val GEMINI_KEY_URL = "https://aistudio.google.com/apikey"
+const val STABILITY_KEY_URL = "https://platform.stability.ai/account/keys"
 
 fun openUrl(ctx: android.content.Context, url: String) {
     runCatching {
@@ -86,6 +87,43 @@ private fun FluxFields() {
         }
         Text(
             "Your framing is sent to Cloudflare only when you tap Generate. Cloudflare lists these models as zero data retention.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Stability API key, shared by Settings and the editor's setup dialog. */
+@Composable
+private fun StabilityFields() {
+    val ctx = LocalContext.current
+    val key = pref(K.STABILITY_KEY)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Made for extending pictures: your picture stays exactly as it is and only the empty space is painted, " +
+                "so the edges line up. About 4¢ a fill, paid with Stability credits (\$10 buys 1,000, about 250 fills). " +
+                "New accounts made with Google sign-in get 25 free credits to try it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "1. Sign up at platform.stability.ai (\"Continue with Google\" for the free credits). " +
+                "2. Account → API Keys → copy your key. 3. Paste it here.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = { openUrl(ctx, STABILITY_KEY_URL) }) { Text("Open Stability") }
+        OutlinedTextField(
+            value = key.value,
+            onValueChange = { key.value = it.trim() },
+            label = { Text("Stability API key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Your picture is sent to Stability only when you tap Generate.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -185,8 +223,11 @@ fun AiSettingsSection() {
     GroupCard {
         val cf = pref(K.CF_TOKEN).value.isNotBlank() && pref(K.CF_ACCOUNT).value.isNotBlank()
         val gm = pref(K.GEMINI_KEY).value.isNotBlank()
+        val st = pref(K.STABILITY_KEY).value.isNotBlank()
         val cfModel = pref(K.CF_MODEL).value
         val gmModel = pref(K.GEMINI_MODEL).value
+        NavRow("Stability Outpaint · about 4¢", if (st) "Set up" else "Not set up") { open = 3 }
+        RowDivider()
         NavRow("FLUX · free (Cloudflare)", if (cf) "Set up · ${modelName(AiFill.FLUX_MODELS, cfModel)}" else "Not set up") { open = 1 }
         RowDivider()
         NavRow("Gemini · paid", if (gm) "Set up · ${modelName(AiFill.GEMINI_MODELS, gmModel)}" else "Not set up") { open = 2 }
@@ -199,6 +240,7 @@ fun AiSettingsSection() {
     when (open) {
         1 -> AiSetupDialog(AiFill.Engine.FLUX, onDone = { open = -1 })
         2 -> AiSetupDialog(AiFill.Engine.GEMINI, onDone = { open = -1 })
+        3 -> AiSetupDialog(AiFill.Engine.STABILITY, onDone = { open = -1 })
     }
 }
 
@@ -210,10 +252,22 @@ private fun modelName(list: List<Pair<String, String>>, id: String?): String =
 fun AiSetupDialog(engine: AiFill.Engine, onDone: () -> Unit, confirm: String = "Done") {
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text(if (engine == AiFill.Engine.FLUX) "FLUX (free, via Cloudflare)" else "Gemini (paid)") },
+        title = {
+            Text(
+                when (engine) {
+                    AiFill.Engine.FLUX -> "FLUX (free, via Cloudflare)"
+                    AiFill.Engine.STABILITY -> "Stability Outpaint"
+                    else -> "Gemini (paid)"
+                },
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (engine == AiFill.Engine.FLUX) FluxFields() else GeminiFields()
+                when (engine) {
+                    AiFill.Engine.FLUX -> FluxFields()
+                    AiFill.Engine.STABILITY -> StabilityFields()
+                    else -> GeminiFields()
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDone) { Text(confirm) } },

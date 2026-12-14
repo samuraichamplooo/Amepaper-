@@ -301,10 +301,15 @@ private class CropModel(private val sp: SharedPreferences, private val img: Wall
     fun setAi(r: AiFill.Result, key: String) {
         ais[key] = r
         fills[key] = "ai"
+        // a new fill starts crisp and undarkened (a blur left over from Mirror would smear it)
+        fillBlurs[key] = 0f
+        fillDims[key] = 0f
         if (key == pk) {
             commit()
         } else {
-            work[key]?.let { work[key] = it.copy(fill = "ai", aiFile = r.file, aiL = r.l, aiT = r.t, aiR = r.r, aiB = r.b) }
+            work[key]?.let {
+                work[key] = it.copy(fill = "ai", fillBlur = 0f, fillDim = 0f, aiFile = r.file, aiL = r.l, aiT = r.t, aiR = r.r, aiB = r.b)
+            }
             dirty = true
         }
     }
@@ -547,7 +552,7 @@ private class CropModel(private val sp: SharedPreferences, private val img: Wall
     fun setFill(f: String) {
         // an AI fill looks best crisp and undarkened; the others keep their ambient defaults
         if (f == "ai" && fill != "ai") {
-            fillBlurs[pk] = 0.1f
+            fillBlurs[pk] = 0f
             fillDims[pk] = 0f
         } else if (f != "ai" && fill == "ai") {
             fillBlurs[pk] = 0.65f
@@ -743,11 +748,7 @@ fun CropScreen(
                 askDownload = true
                 return
             }
-            AiFill.Engine.FLUX -> if (!AiFill.fluxReady(sp)) {
-                aiSetup = engine
-                return
-            }
-            AiFill.Engine.GEMINI -> if (!AiFill.geminiReady(sp)) {
+            else -> if (!AiFill.ready(sp, engine)) {
                 aiSetup = engine
                 return
             }
@@ -757,7 +758,8 @@ fun CropScreen(
         val key = model.pk
         aiStatus = when (engine) {
             AiFill.Engine.DEVICE -> "Filling on your phone…"
-            AiFill.Engine.FLUX -> "Generating with FLUX… (about 5–15 s)"
+            AiFill.Engine.FLUX -> "Generating with FLUX… (about 10–30 s)"
+            AiFill.Engine.STABILITY -> "Extending with Stability… (about 5–15 s)"
             AiFill.Engine.GEMINI -> "Generating with Gemini… (about 10–20 s)"
         }
         scope.launch {
@@ -765,6 +767,7 @@ fun CropScreen(
                 val r = when (engine) {
                     AiFill.Engine.DEVICE -> AiFill.onDevice(ctx, src, c)
                     AiFill.Engine.FLUX -> AiFill.flux(sp, src, c)
+                    AiFill.Engine.STABILITY -> AiFill.stability(sp, src, c)
                     AiFill.Engine.GEMINI -> AiFill.gemini(sp, src, c)
                 }
                 val b = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(Library.aiFile(r.file).absolutePath) }
@@ -922,8 +925,7 @@ fun CropScreen(
     aiSetup?.let { engine ->
         AiSetupDialog(engine, confirm = "Generate", onDone = {
             aiSetup = null
-            val ready = if (engine == AiFill.Engine.FLUX) AiFill.fluxReady(sp) else AiFill.geminiReady(sp)
-            if (ready) generate(engine)
+            if (AiFill.ready(sp, engine)) generate(engine)
         })
     }
     aiError?.let { msg ->
@@ -934,7 +936,7 @@ fun CropScreen(
             confirmButton = { TextButton(onClick = { aiError = null }) { Text("OK") } },
             dismissButton = {
                 // one tap to the free offline engine when a cloud one fails
-                if (aiErrorEngine == AiFill.Engine.FLUX || aiErrorEngine == AiFill.Engine.GEMINI) {
+                if (aiErrorEngine != null && aiErrorEngine != AiFill.Engine.DEVICE) {
                     TextButton(onClick = {
                         aiError = null
                         generate(AiFill.Engine.DEVICE)
@@ -1428,7 +1430,10 @@ private fun AiControls(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilledTonalButton(onClick = { onGenerate(AiFill.Engine.FLUX) }, enabled = enabled, contentPadding = pad) {
+                FilledTonalButton(onClick = { onGenerate(AiFill.Engine.STABILITY) }, enabled = enabled, contentPadding = pad) {
+                    Text("Stability")
+                }
+                OutlinedButton(onClick = { onGenerate(AiFill.Engine.FLUX) }, enabled = enabled, contentPadding = pad) {
                     Text("FLUX · free")
                 }
                 OutlinedButton(onClick = { onGenerate(AiFill.Engine.DEVICE) }, enabled = enabled, contentPadding = pad) {
