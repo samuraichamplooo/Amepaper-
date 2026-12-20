@@ -98,6 +98,13 @@ object K {
     val INTERVAL = IntKey("interval", 1440)
     val INTERVAL_HOME = IntKey("interval_home", 1440)
     val INTERVAL_LOCK = IntKey("interval_lock", 1440)
+    /** Change at a set time of day (minutes after midnight) and every interval from it. */
+    val AT_TIME = BoolKey("at_time", false)
+    val AT_TIME_HOME = BoolKey("at_time_home", false)
+    val AT_TIME_LOCK = BoolKey("at_time_lock", false)
+    val AT_MINUTE = IntKey("at_minute", 420)
+    val AT_MINUTE_HOME = IntKey("at_minute_home", 420)
+    val AT_MINUTE_LOCK = IntKey("at_minute_lock", 420)
     val SHUFFLE = BoolKey("shuffle", true)
     /** Pictures already shown in the current shuffle round, per screen. */
     val HOME_SEEN = StrKey("home_seen", "")

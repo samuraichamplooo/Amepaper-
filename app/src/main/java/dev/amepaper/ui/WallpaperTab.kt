@@ -215,11 +215,11 @@ fun WallpaperTab(push: (Route) -> Unit) {
             }
             RowDivider()
             if (individual.value) {
-                IntervalEditor("Home interval", K.INTERVAL_HOME)
+                IntervalEditor("Home interval", K.INTERVAL_HOME, K.AT_TIME_HOME, K.AT_MINUTE_HOME, Screen.HOME)
                 RowDivider()
-                IntervalEditor("Lock interval", K.INTERVAL_LOCK)
+                IntervalEditor("Lock interval", K.INTERVAL_LOCK, K.AT_TIME_LOCK, K.AT_MINUTE_LOCK, Screen.LOCK)
             } else {
-                IntervalEditor("Time Interval", K.INTERVAL)
+                IntervalEditor("Time Interval", K.INTERVAL, K.AT_TIME, K.AT_MINUTE, null)
             }
             RowDivider()
             SwitchPref("Shuffle", null, shuffle)
@@ -565,10 +565,39 @@ private fun PhoneFrame(img: WallImage?, placement: Placement, w: Dp, h: Dp, labe
     }
 }
 
+/** A time of day (minutes after midnight) in the phone's 12/24-hour style. */
+private fun clockText(ctx: Context, minute: Int): String {
+    val c = java.util.Calendar.getInstance()
+    c.set(java.util.Calendar.HOUR_OF_DAY, minute / 60)
+    c.set(java.util.Calendar.MINUTE, minute % 60)
+    return android.text.format.DateFormat.getTimeFormat(ctx).format(c.time)
+}
+
+/** "today at 7:00 AM", "tomorrow at …", "Friday at …". */
+private fun whenText(ctx: Context, t: Long): String {
+    if (t <= System.currentTimeMillis()) return "due now (as soon as the wallpaper shows)"
+    val time = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(t))
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(zone), day)
+    return when {
+        days <= 0L -> "today at $time"
+        days == 1L -> "tomorrow at $time"
+        days < 7L -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE")) + " at $time"
+        else -> android.text.format.DateFormat.getMediumDateFormat(ctx).format(java.util.Date(t)) + " at $time"
+    }
+}
+
 @Composable
-private fun IntervalEditor(title: String, key: IntKey) {
+private fun IntervalEditor(title: String, key: IntKey, atKey: BoolKey, minuteKey: IntKey, screen: Screen?) {
     val ctx = LocalContext.current
     val handle = pref(key)
+    val at = pref(atKey)
+    val minute = pref(minuteKey)
+    val changing = pref(K.CHANGING).value
+    // read so the "next change" line follows the schedule
+    val homeNext = pref(K.HOME_NEXT).value
+    val lockNext = pref(K.LOCK_NEXT).value
     val total = handle.value
     var days by remember(key.name) { mutableStateOf((total / 1440).toString()) }
     var hours by remember(key.name) { mutableStateOf(((total % 1440) / 60).toString()) }
@@ -596,11 +625,52 @@ private fun IntervalEditor(title: String, key: IntKey) {
             NumberField("Mins", mins, Modifier.weight(1f)) { mins = it.filter { c -> c.isDigit() }.take(2); commit() }
         }
         Text(
-            "Total: " + Changer.formatMinutes(handle.value),
+            "Every " + Changer.formatMinutes(handle.value) + if (at.value) ", from " + clockText(ctx, minute.value) else "",
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 10.dp),
         )
     }
+    RowDivider()
+    SwitchPref(
+        "At a set time",
+        "Change on the clock, like every day at 7:00 AM, instead of counting from when you set it.",
+        at,
+    ) { Changer.resetSchedule(ctx) }
+    if (at.value) {
+        val iv = handle.value
+        val rhythm = when {
+            iv == 1440 -> "every day"
+            iv % 1440 == 0 -> "every ${iv / 1440} days"
+            else -> "then every " + Changer.formatMinutes(iv)
+        }
+        RowDivider()
+        NavRow("Change at", clockText(ctx, minute.value) + ", " + rhythm) {
+            android.app.TimePickerDialog(
+                ctx,
+                { _, h, m ->
+                    minute.value = h * 60 + m
+                    Changer.resetSchedule(ctx)
+                },
+                minute.value / 60,
+                minute.value % 60,
+                android.text.format.DateFormat.is24HourFormat(ctx),
+            ).show()
+        }
+    }
+    val next = remember(homeNext, lockNext, changing, screen) {
+        val sp = Prefs.sp(ctx)
+        if (screen == null) Changer.soonest(sp) else Changer.plannedNext(sp, screen)
+    }
+    Text(
+        "Next change: " + when {
+            !changing -> "paused"
+            next <= 0L -> "after the wallpaper next shows"
+            else -> whenText(ctx, next)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp),
+    )
 }
 
 @Composable

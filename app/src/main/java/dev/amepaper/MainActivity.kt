@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
     private val staticSync = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
         if (key == null || !StaticWall.enabled(sp)) return@OnSharedPreferenceChangeListener
         if (key in K.IMAGE_KEYS || key in K.LIGHT_FX_KEYS || key in K.LOOK_KEYS || key == K.REFRESH.name) StaticWall.applySoon(this)
+        // the schedule moved (a new set time or interval): wake up for the new next change
+        if (key == K.HOME_NEXT.name || key == K.LOCK_NEXT.name || key == K.CHANGING.name) StaticWall.planNext(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

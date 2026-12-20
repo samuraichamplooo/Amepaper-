@@ -52,6 +52,7 @@ object StaticWall {
     private const val TAG = "AmeStatic"
     private const val PERIODIC = "amepaper-static"
     private const val NOW = "amepaper-static-now"
+    private const val NEXT = "amepaper-static-next"
 
     fun enabled(sp: SharedPreferences) = sp.get(K.STATIC_MODE)
 
@@ -65,6 +66,7 @@ object StaticWall {
     fun stop(ctx: Context) {
         WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
         WorkManager.getInstance(ctx).cancelUniqueWork(NOW)
+        WorkManager.getInstance(ctx).cancelUniqueWork(NEXT)
         Prefs.sp(ctx).edit().remove(K.STATIC_SIG.name).remove(K.STATIC_LOCK_ID.name).apply()
     }
 
@@ -87,6 +89,20 @@ object StaticWall {
             .setInputData(workDataOf("force" to force))
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, req)
+    }
+
+    /**
+     * Wake up right when the next change is due (the 15-minute check alone could be up to
+     * 15 minutes late for a set time like 7:00).
+     */
+    fun planNext(ctx: Context) {
+        val sp = Prefs.sp(ctx)
+        if (!enabled(sp)) return
+        val at = Changer.soonest(sp)
+        if (at <= 0L) return
+        val delay = (at - System.currentTimeMillis() + 2_000L).coerceAtLeast(1_000L)
+        val req = OneTimeWorkRequestBuilder<StaticWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork(NEXT, ExistingWorkPolicy.REPLACE, req)
     }
 
     /** Advances the changer if due, then sets the current pictures if they changed. Blocking. */
@@ -265,6 +281,7 @@ object StaticWall {
 class StaticWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result = try {
         StaticWall.apply(applicationContext, inputData.getBoolean("force", false))
+        StaticWall.planNext(applicationContext)
         Result.success()
     } catch (t: Throwable) {
         Log.e("AmeStatic", "Couldn't set the wallpaper", t)

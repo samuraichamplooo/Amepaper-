@@ -43,6 +43,27 @@ object Changer {
         return maxOf(1, minutes) * 60_000L
     }
 
+    /** The set time of day [s] changes at (minutes after midnight), or null for "one interval from now". */
+    fun atMinute(sp: SharedPreferences, s: Screen): Int? {
+        val ind = sp.get(K.INDIVIDUAL)
+        val on = sp.get(if (!ind) K.AT_TIME else if (s == Screen.HOME) K.AT_TIME_HOME else K.AT_TIME_LOCK)
+        if (!on) return null
+        return sp.get(if (!ind) K.AT_MINUTE else if (s == Screen.HOME) K.AT_MINUTE_HOME else K.AT_MINUTE_LOCK)
+    }
+
+    /** When [s] should change next, after [now] ([from]: the change that just came due). */
+    fun nextChange(sp: SharedPreferences, s: Screen, now: Long, from: Long? = null): Long =
+        Schedule.next(now, intervalMs(sp, s), atMinute(sp, s), from)
+
+    /** The planned time of [s]'s next change (0 if none yet). */
+    fun plannedNext(sp: SharedPreferences, s: Screen): Long = sp.get(nextKey(s))
+
+    /** The soonest planned change of the screens that rotate (0 if none, or changing is paused). */
+    fun soonest(sp: SharedPreferences): Long {
+        if (!sp.get(K.CHANGING)) return 0L
+        return rotating(sp).map { plannedNext(sp, it) }.filter { it > 0L }.minOrNull() ?: 0L
+    }
+
     private fun seenKey(s: Screen): StrKey = if (s == Screen.HOME) K.HOME_SEEN else K.LOCK_SEEN
 
     /**
@@ -93,7 +114,7 @@ object Changer {
     }
 
     /** Screens the changer is allowed to rotate. */
-    private fun rotating(sp: SharedPreferences): List<Screen> {
+    fun rotating(sp: SharedPreferences): List<Screen> {
         val mirror = sp.get(K.MIRROR)
         return Screen.entries.filter { s -> rotates(sp, s) && !(mirror && s == Screen.LOCK) }
     }
@@ -107,7 +128,7 @@ object Changer {
         val picked = HashMap<Screen, String>()
         for (s in targets) {
             advance(sp, s, e, other(sp, s, picked))?.let { picked[s] = it }
-            e.putLong(nextKey(s).name, now + intervalMs(sp, s))
+            e.putLong(nextKey(s).name, nextChange(sp, s, now))
         }
         e.apply()
     }
@@ -118,7 +139,7 @@ object Changer {
         val e = sp.edit()
         e.putString(if (s == Screen.HOME) K.HOME_ALBUM.name else K.LOCK_ALBUM.name, albumId)
         e.putString(imageKey(s).name, imageId)
-        e.putLong(nextKey(s).name, System.currentTimeMillis() + intervalMs(sp, s))
+        e.putLong(nextKey(s).name, nextChange(sp, s, System.currentTimeMillis()))
         e.apply()
     }
 
@@ -127,7 +148,7 @@ object Changer {
         val sp = Prefs.sp(ctx)
         val now = System.currentTimeMillis()
         val e = sp.edit()
-        for (s in Screen.entries) e.putLong(nextKey(s).name, now + intervalMs(sp, s))
+        for (s in Screen.entries) e.putLong(nextKey(s).name, nextChange(sp, s, now))
         e.apply()
     }
 
@@ -140,17 +161,15 @@ object Changer {
         val e = sp.edit()
         val picked = HashMap<Screen, String>()
         for (s in rotating(sp)) {
-            val iv = intervalMs(sp, s)
             val next = sp.get(nextKey(s))
             if (next <= 0L) {
-                e.putLong(nextKey(s).name, now + iv)
+                e.putLong(nextKey(s).name, nextChange(sp, s, now))
                 touched = true
                 continue
             }
             if (now >= next) {
                 advance(sp, s, e, other(sp, s, picked))?.let { picked[s] = it }
-                val late = (now - next) % iv
-                e.putLong(nextKey(s).name, now + iv - late)
+                e.putLong(nextKey(s).name, nextChange(sp, s, now, from = next))
                 changed = true
                 touched = true
             }
