@@ -12,6 +12,8 @@
     <!-- to see whether ColorBlendr (which recolours the system for us) is installed -->
     <queries>
         <package android:name="com.drdisagree.colorblendr" />
+        <!-- the glass clock widget, which is given the lock screen picture -->
+        <package android:name="dev.garasu" />
     </queries>
 
     <application
@@ -46,5 +48,24 @@
                 android:name="android.service.wallpaper"
                 android:resource="@xml/wallpaper" />
         </service>
+
+        <!-- Garasu asks for the lock picture here; the answer only goes to Garasu -->
+        <receiver
+            android:name=".wallpaper.GarasuAskReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.amepaper.action.SEND_LOCK_PICTURE" />
+            </intent-filter>
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="dev.amepaper.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
     </application>
 </manifest>

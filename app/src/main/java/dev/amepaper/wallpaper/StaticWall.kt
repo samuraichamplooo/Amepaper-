@@ -153,7 +153,7 @@ object StaticWall {
     }
 
     /** Size of the screen in use (cover or main), in its natural orientation. */
-    private fun displaySize(ctx: Context): Pair<Int, Int> {
+    internal fun displaySize(ctx: Context): Pair<Int, Int> {
         val dm = ctx.getSystemService(DisplayManager::class.java)
         val d = dm?.getDisplay(Display.DEFAULT_DISPLAY)
         val p = Point()
@@ -171,7 +171,7 @@ object StaticWall {
     }
 
     /** Everything that decides what a screen's wallpaper looks like (equal = identical picture). */
-    private fun signature(sp: SharedPreferences, s: Screen, w: Int, h: Int): String {
+    internal fun signature(sp: SharedPreferences, s: Screen, w: Int, h: Int): String {
         val img = Changer.current(sp, s)
         val crop = img?.let { CropMath.resolve(it, Placement.forSize(s, w, h), w.toFloat() / max(1, h)).crop }
         val fx = K.fx(s)
@@ -198,7 +198,7 @@ object StaticWall {
         out.setPixels(px, 0, w, 0, 0, w, h)
     }
 
-    private fun render(sp: SharedPreferences, s: Screen, w: Int, h: Int): Bitmap {
+    internal fun render(sp: SharedPreferences, s: Screen, w: Int, h: Int): Bitmap {
         val img = Changer.current(sp, s)
         val mode = ScaleMode.from(sp.get(K.SCALE))
         val fx = K.fx(s)

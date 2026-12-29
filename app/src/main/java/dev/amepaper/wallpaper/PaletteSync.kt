@@ -55,6 +55,7 @@ object PaletteSync {
 
     /** Start watching for picture changes (safe to call from anywhere, any number of times). */
     fun init(ctx: Context) {
+        GarasuLink.init(ctx)
         if (app != null) return
         synchronized(this) {
             if (app != null) return
