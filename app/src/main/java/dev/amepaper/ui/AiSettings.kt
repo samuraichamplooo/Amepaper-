@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 
 const val CF_TOKEN_URL = "https://dash.cloudflare.com/profile/api-tokens"
 const val GEMINI_KEY_URL = "https://aistudio.google.com/apikey"
-const val STABILITY_KEY_URL = "https://platform.stability.ai/account/keys"
+const val STABILITY_KEY_URL = "https://platform.comfy.org/profile/api-keys?onboarding=router"
 
 fun openUrl(ctx: android.content.Context, url: String) {
     runCatching {
@@ -93,37 +93,47 @@ private fun FluxFields() {
     }
 }
 
-/** Stability API key, shared by Settings and the editor's setup dialog. */
+/** Comfy API key for Stability's Outpaint, shared by Settings and the editor's setup dialog. */
 @Composable
 private fun StabilityFields() {
     val ctx = LocalContext.current
     val key = pref(K.STABILITY_KEY)
+    val oldKey = AiFill.isOldStabilityKey(key.value)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "Made for extending pictures: your picture stays exactly as it is and only the empty space is painted, " +
-                "so the edges line up. About 4¢ a fill, paid with Stability credits (\$10 buys 1,000, about 250 fills). " +
-                "New accounts made with Google sign-in get 25 free credits to try it.",
+                "so the edges line up. Stability moved its picture tools to Comfy on December 10, 2026, so it now " +
+                "runs through a Comfy account: same model, about the same price (around 4¢ a fill), paid with Comfy credits. " +
+                "Old Stability keys and leftover Stability credits don't work for it any more.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "1. Sign up at platform.stability.ai (\"Continue with Google\" for the free credits). " +
-                "2. Account → API Keys → copy your key. 3. Paste it here.",
+            "1. Tap Open Comfy and sign in. 2. Create an API key (it starts with comfyui-). " +
+                "3. Add credits on platform.comfy.org. 4. Paste the key here.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = { openUrl(ctx, STABILITY_KEY_URL) }) { Text("Open Stability") }
+        OutlinedButton(onClick = { openUrl(ctx, STABILITY_KEY_URL) }) { Text("Open Comfy") }
+        if (oldKey) {
+            Text(
+                "That's an old Stability key (sk-…). It stopped working for pictures on Dec 10. Paste a Comfy key instead.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         OutlinedTextField(
             value = key.value,
             onValueChange = { key.value = it.trim() },
-            label = { Text("Stability API key") },
+            isError = oldKey,
+            label = { Text("Comfy API key") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Your picture is sent to Stability only when you tap Generate.",
+            "Your picture is sent to Comfy (which runs Stability's model) only when you tap Generate.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -223,10 +233,10 @@ fun AiSettingsSection() {
     GroupCard {
         val cf = pref(K.CF_TOKEN).value.isNotBlank() && pref(K.CF_ACCOUNT).value.isNotBlank()
         val gm = pref(K.GEMINI_KEY).value.isNotBlank()
-        val st = pref(K.STABILITY_KEY).value.isNotBlank()
+        val st = pref(K.STABILITY_KEY).value.let { it.isNotBlank() && !AiFill.isOldStabilityKey(it) }
         val cfModel = pref(K.CF_MODEL).value
         val gmModel = pref(K.GEMINI_MODEL).value
-        NavRow("Stability Outpaint · about 4¢", if (st) "Set up" else "Not set up") { open = 3 }
+        NavRow("Stability Outpaint via Comfy · about 4¢", if (st) "Set up" else "Not set up") { open = 3 }
         RowDivider()
         NavRow("FLUX · free (Cloudflare)", if (cf) "Set up · ${modelName(AiFill.FLUX_MODELS, cfModel)}" else "Not set up") { open = 1 }
         RowDivider()
@@ -256,7 +266,7 @@ fun AiSetupDialog(engine: AiFill.Engine, onDone: () -> Unit, confirm: String = "
             Text(
                 when (engine) {
                     AiFill.Engine.FLUX -> "FLUX (free, via Cloudflare)"
-                    AiFill.Engine.STABILITY -> "Stability Outpaint"
+                    AiFill.Engine.STABILITY -> "Stability Outpaint (via Comfy)"
                     else -> "Gemini (paid)"
                 },
             )

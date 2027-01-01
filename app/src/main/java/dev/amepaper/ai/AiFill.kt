@@ -46,7 +46,7 @@ object AiFill {
     enum class Engine(val label: String, val short: String) {
         DEVICE("On this phone", "On-device"),
         FLUX("FLUX · free (Cloudflare)", "FLUX"),
-        STABILITY("Stability Outpaint · about 4¢", "Stability"),
+        STABILITY("Stability Outpaint via Comfy · about 4¢", "Stability"),
         GEMINI("Gemini · paid", "Gemini"),
     }
 
@@ -415,7 +415,14 @@ object AiFill {
 
     // ---------------------------------------------------------------- Stability AI Outpaint
 
-    fun stabilityReady(sp: SharedPreferences) = sp.get(K.STABILITY_KEY).isNotBlank()
+    /**
+     * Stability moved all its picture tools to Comfy on 10 December 2026: the old api.stability.ai
+     * picture endpoints answer "410 endpoint sunset", and Stability keys (sk-…) no longer work for them.
+     * Comfy runs the same Outpaint at stability.comfy.org, taking the same request, with a Comfy key.
+     */
+    fun isOldStabilityKey(key: String) = key.trim().startsWith("sk-")
+
+    fun stabilityReady(sp: SharedPreferences) = sp.get(K.STABILITY_KEY).let { it.isNotBlank() && !isOldStabilityKey(it) }
 
     private const val STABILITY_PROMPT =
         "Seamless natural continuation of the same scene, same style, lighting, colors and level of detail. " +
@@ -428,7 +435,10 @@ object AiFill {
      */
     suspend fun stability(sp: SharedPreferences, src: Bitmap, c: Crop): Result = withContext(Dispatchers.IO) {
         val key = sp.get(K.STABILITY_KEY).trim()
-        if (key.isEmpty()) throw IOException("Add your Stability API key first")
+        if (key.isEmpty()) throw IOException("Add your Comfy API key first")
+        if (isOldStabilityKey(key)) {
+            throw IOException("That's an old Stability key. Stability's picture tools moved to Comfy on Dec 10, so make a Comfy key instead.")
+        }
         val sw = src.width.toFloat()
         val sh = src.height.toFloat()
         val fw = (c.r - c.l) * sw
@@ -496,7 +506,7 @@ object AiFill {
             body.write("--$boundary--\r\n".toByteArray())
 
             val resp = post(
-                "https://api.stability.ai/v2beta/stable-image/edit/outpaint",
+                "https://stability.comfy.org/v2beta/stable-image/edit/outpaint",
                 mapOf(
                     "Authorization" to "Bearer $key",
                     "Accept" to "application/json",
@@ -513,11 +523,12 @@ object AiFill {
                     ?: text.take(160)
                 throw IOException(
                     when (resp.code) {
-                        401 -> "Stability didn't accept the API key. ($msg)"
-                        402 -> "Your Stability credits have run out. Add more at platform.stability.ai. ($msg)"
-                        403 -> "Stability's content filter wouldn't fill this picture. ($msg)"
-                        429 -> "Stability says too many requests. Wait a minute and try again. ($msg)"
-                        else -> "Stability error (${resp.code}): $msg"
+                        401 -> "Comfy didn't accept the API key. Check it at platform.comfy.org. ($msg)"
+                        402 -> "Your Comfy credits have run out. Add more at platform.comfy.org. ($msg)"
+                        403 -> "The content filter wouldn't fill this picture. ($msg)"
+                        410 -> "This Stability service has been retired. ($msg)"
+                        429 -> "Too many requests. Wait a minute and try again. ($msg)"
+                        else -> "Stability (via Comfy) error (${resp.code}): $msg"
                     },
                 )
             }

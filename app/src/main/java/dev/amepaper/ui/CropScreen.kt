@@ -759,7 +759,7 @@ fun CropScreen(
         aiStatus = when (engine) {
             AiFill.Engine.DEVICE -> "Filling on your phone…"
             AiFill.Engine.FLUX -> "Generating with FLUX… (about 10–30 s)"
-            AiFill.Engine.STABILITY -> "Extending with Stability… (about 5–15 s)"
+            AiFill.Engine.STABILITY -> "Extending with Stability via Comfy… (about 10–25 s)"
             AiFill.Engine.GEMINI -> "Generating with Gemini… (about 10–20 s)"
         }
         scope.launch {
